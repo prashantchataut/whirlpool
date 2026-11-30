@@ -325,3 +325,18 @@ No native code was written and **no v4.3 tag or release was published**. A "v4.3
 Suggested loop (matches Session 8): push a branch, run `captures.yml` / `dpi.yml` on the Windows runner, read the artifacts, iterate. Tag only when the captures show the behavior.
 
 Security: a personal access token was pasted into chat again. Revoke it and use a fine-grained token with only this repo.
+
+
+## Session 17 (branch feat/v4.3-native-app, PR #21, still a draft)
+
+Verified on the Windows runner (see `screenshots/v4.3-wip/README.md`): real 4K photographs in Settings, Surge/Halo removed
+(Glow Edge default, Aurora second), split-pill Wi-Fi/Bluetooth tiles with inline pages (sample data on the runner), preview
+cards with a close button, island pill with a text label ("Connected to <SSID>", also on Wi-Fi to Wi-Fi switches).
+
+Added: `hud.rs` labelled pill (`Hud::show_labeled`), `status::wifi_ssid`, `--hud wifi-name|bluetooth-name` preview hooks,
+`WHIRLPOOL_DEMO_DEVICES` and `WHIRLPOOL_QUICK_PAGE` (capture only), capture scenarios rewritten.
+
+Still not done: Settings redesign (sidebar, live preview), Sakura theme + live wallpapers + palette tinting of quick settings /
+island / Settings, wallpaper-adaptive quick settings tint, Bluetooth device events and battery rings, volume/brightness island
+morph, expanded island (now playing, shelf), Shinkai/Ghibli art, 3840x2160 for all wallpapers, charging animation proof.
+Pre-existing: `scripts/check-matrix.mjs` fails on main (it cannot see the format-string names `09-settings-clock-NN`).
