@@ -521,25 +521,18 @@ impl BarTint {
     }
 }
 
-/// The animation that plays when the charger is plugged in.
+/// The animation that plays when the charger is plugged in. Two styles; anything else a
+/// config file may hold (Surge, Halo, Tide and Bloom of earlier versions) reads as Glow Edge.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ChargingStyle {
-    /// A small glass capsule under the menu bar. Quiet.
-    Halo,
-    /// The edges of the screen glow like liquid glass: green when the
-    /// battery is healthy, yellow in the middle, orange when it is low.
-    Edge,
-    /// A thin line of light sweeps along the top edge up to the battery level.
-    Tide,
-    /// A soft glow rises from the bottom of the screen, behind the dock.
-    Bloom,
     /// Slow ribbons of colour drift across the top of the screen.
     Aurora,
-    /// Rings of water spread from the medallion. The default. Also what an unknown value reads as.
+    /// Glow Edge, the default: the edges of the screen glow like liquid glass, green when the
+    /// battery is healthy, yellow in the middle, orange when it is low.
     #[default]
     #[serde(other)]
-    Surge,
+    Edge,
 }
 
 /// Bounds of `Config::menu_bar_opacity`.
@@ -1008,7 +1001,7 @@ impl Default for Config {
             menu_bar_inset: 24,
             menu_bar_gap: 8,
             menu_bar_radius: 14,
-            charging_style: ChargingStyle::Surge,
+            charging_style: ChargingStyle::Edge,
             menu_bar_position: BarPosition::Top,
             menu_bar_align: BarAlign::Center,
             menu_bar_width: 100,
@@ -1213,7 +1206,13 @@ mod tests {
         let odd: Config =
             serde_json::from_str(r#"{"menuBarTint":"plaid","chargingStyle":"future"}"#).unwrap();
         assert_eq!(odd.menu_bar_tint, BarTint::Ocean);
-        assert_eq!(odd.charging_style, ChargingStyle::Surge);
+        assert_eq!(odd.charging_style, ChargingStyle::Edge);
+        // Surge was removed in 4.3: a saved "surge" reads as the new default.
+        let surge: Config = serde_json::from_str(r#"{"chargingStyle":"surge"}"#).unwrap();
+        assert_eq!(surge.charging_style, ChargingStyle::Edge);
+        assert_eq!(Config::default().charging_style, ChargingStyle::Edge);
+        let aurora: Config = serde_json::from_str(r#"{"chargingStyle":"aurora"}"#).unwrap();
+        assert_eq!(aurora.charging_style, ChargingStyle::Aurora);
         // The old key no longer switches the crab on.
         let old: Config = serde_json::from_str(r#"{"mascot":true}"#).unwrap();
         assert!(!old.mascot);
