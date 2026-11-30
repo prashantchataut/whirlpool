@@ -281,3 +281,47 @@ How to iterate: push, run `dpi.yml` with `workflow_dispatch` on the branch (abou
 ## Web workspace and site redesign (branch feat/web-workspace-redesign)
 
 `site/` now holds a browser simulation of the shell (`site/src/os`) and a redesigned showcase (`site/src/site`): wallpaper-tinted quick settings with inline Wi-Fi and Bluetooth pages, taskbar window previews with a close button, Glow Edge (default) and Aurora effects, liquid-glass sliders, redesigned Settings. Details, decisions and next steps are in `site/CONTINUITY.md` and `site/RULES.md`. The simulation is not the Windows program; no Rust was changed, so the same changes are still to port natively (quick settings sub-pages, preview close, default charge style, removal of Surge). 4kwallpapers.com pictures are not used (403 from automation, personal use only); wallpapers are original generated art. Renders are in `docs/previews/web-workspace/`. A personal access token was pasted into the chat again: revoke it.
+
+## Forensic audit: website showcase vs. the native app (2026-11-30, against `a4a855a`, v4.2.0-rc11)
+
+Method: read PR #18 (merged `07:06Z`) and the last 10 commits; list every file PR #18 touched; diff what `site/` shows against what `apps/dock`, `apps/settings` and `crates/*` implement; read `.github/workflows/release.yml`. Nothing was built or run natively (no Rust toolchain, no Windows in the audit sandbox).
+
+### Why the released `.exe` never changed
+
+| Fact | Evidence |
+| --- | --- |
+| PR #18 ("Site: web workspace simulation and showcase redesign") changed 65 files: `site/**` (36 under `site/src`), `docs/previews/**` (25 images), docs. **Zero `.rs` files.** | `gh pr view 18` file list; commit `38d8457` says "Browser workspace and showcase only; no Rust changed." |
+| `release.yml` builds only `cargo build --release -p whirlpool` (`apps/dock`, which embeds `apps/settings`). `site/` is a separate Vite project deployed by `pages.yml` / `showcase.yml`. | `.github/workflows/release.yml`, root `Cargo.toml` members |
+| So `v4.2.0-rc11` (tagged after PR #18) is a correct build of an **unchanged** Rust tree. The packager is not stale; there was nothing new to package. | `release.ts` points at the rc11 assets (`Whirlpool-Setup.exe`, `whirlpool-x64.exe`, ARM64, zips, `SHA256SUMS.txt`). |
+| The "workspace" on the site is a React simulation of a *taskbar-style* shell. The native product is a *dock + menu bar* (Direct2D/DirectComposition in `apps/dock`) with an egui Settings and quick-settings window (`apps/settings`). They share a name and a palette, not an architecture. | `site/CONTINUITY.md` "design simulation"; `apps/dock/src/app.rs` (7,056 lines), `apps/settings/src/app.rs` (2,654 lines). |
+
+### Discrepancy table
+
+| Area | Website showcase (`site/src/os`) | Native app (Rust) | Gap |
+| --- | --- | --- | --- |
+| Default charge effect | Glow Edge default, Aurora second, **Surge removed** | `ChargingStyle` = Edge, Tide, Bloom, Aurora, **Surge (default, `#[serde(other)]`)**; Settings still lists "Surge" | No Glow Edge renderer. Surge is the default and the fallback for unknown values. |
+| Island notifications | Wi-Fi connected/switched (SSID), Bluetooth connect/disconnect (name, battery ring), volume/brightness HUD, expanded Music + Shelf | `IslandPreset` is only a **size** (Compact/Wide/Expressive/Classic). `hud.rs` has `Kind::{Volume, Brightness, Wifi{bars}, Bluetooth{on}}` as a separate HUD window. `bluetooth.rs` only watches on/off. No SSID, no device name or battery, no connect/switch event source. | Event sources (WLAN notifications, BT device enumeration and battery) and island layouts are missing. HUD exists but is not an island morph. |
+| Quick settings | Wallpaper-tinted glass, split-pill Wi-Fi/Bluetooth tiles with chevron opening inline network/device lists | `apps/settings/src/quick.rs` (egui): Wi-Fi/Bluetooth tiles **toggle the radio only** (`RadioKind` via Windows Radios API); wallpaper tint exists (`Look::with_wallpaper`). | No chevron, no network picker, no device switcher (needs WLAN/GATT/paired-device APIs and a new panel state). |
+| Taskbar window previews | Cards per instance, top-right `×`, middle-click close, no focus change | `multi_window_view.rs` (DWM thumbnails; hover picker). It handles `WM_LBUTTONUP`/`WM_RBUTTONUP` and wheel. **No close control, no middle-click.** | Needs a hit-tested `×`, `WM_MBUTTONUP`, `WM_CLOSE`/`SendMessageTimeout` to the target HWND, card reflow. |
+| Settings window | Six pages, sidebar, live preview card, 52 px rows | egui pages: Dock, MenuBar, Clock, Personalize, Windows, System, About; no live desktop preview card. | Different information architecture. |
+| Wallpapers | 4 generated pictures at **1280x720** (not 4K), plus 1 CSS gradient ("Frosted Zen"); canvas "live" layers (petals, stars, seeds) | **14 real photographs at 2560x1440** (`assets/wallpapers`, Pexels License, `photos.rs`) **plus 11 procedural styles** in `whirlpool-core/src/wallpaper.rs` (Mesh, Horizon, Vortex, Aurora, Topo, Grid, Dither, Tidal, Halftone, Ripple, Silk), rendered to BMP. No animated/live wallpaper. | The native photos are **higher resolution than the site's**. The site's "4K" claim is wrong (they are 720p). The native procedural presets are the gradient-like content. Neither has Shinkai/Ghibli/Sakura/Torii/Fuji art at 4K. |
+| Chameleon palette | Samples the picture, publishes `--wp-*` | `palette.rs` (850 lines) extracts a palette and tints quick settings. | Roughly at parity for quick settings; not wired to Dynamic Island accents or a Settings tint. |
+| Version | `4.2.0-rc11` in `release.ts` | workspace `version = "4.2.0"`; `release.yml` overwrites it from the tag | n/a |
+
+### Wallpaper sourcing notes (why nothing was swapped in this session)
+
+- Studio Ghibli and Makoto Shinkai artwork is copyrighted. "Anime scenic" 4K from the web cannot be bundled in a public MIT repo and a signed binary. Original generated art (as the site did) or CC0 photographs are the options.
+- Pexels (already the native source, see `ASSETS_LICENSES.md`) permits bundling. Live (video/canvas) wallpapers do not exist natively; `crates/whirlpool-core/src/wallpaper.rs` renders still BMPs, and Windows' desktop wallpaper API takes stills.
+
+### Not done in this session, and why
+
+No native code was written and **no v4.3 tag or release was published**. A "v4.3, full 1:1 overhaul" release would ship an `.exe` identical in behavior to rc11 and repeat the mismatch this audit found. The port is real work in four independent areas, each needing Windows to verify:
+
+1. Charging: add `ChargingStyle::GlowEdge`, make it the default, drop Surge with a config migration (`surge` reads as `GlowEdge`), update the Settings list. Config part is testable on Linux; the Direct2D scene (`apps/dock/src/charge.rs`) is not.
+2. Preview close: `×` hit-test, `WM_MBUTTONUP`, post `WM_CLOSE`, reflow, in `multi_window_view.rs`.
+3. Quick settings: split tiles, WLAN scan/connect, paired-device list and connect, in `quick.rs`.
+4. Island events: Wi-Fi/Bluetooth/HUD morph in `apps/dock`.
+
+Suggested loop (matches Session 8): push a branch, run `captures.yml` / `dpi.yml` on the Windows runner, read the artifacts, iterate. Tag only when the captures show the behavior.
+
+Security: a personal access token was pasted into chat again. Revoke it and use a fine-grained token with only this repo.
