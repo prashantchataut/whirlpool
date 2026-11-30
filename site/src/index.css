@@ -1,183 +1,276 @@
 @import "tailwindcss";
 
 @theme {
-  --font-display: "Bricolage Grotesque", "Inter", system-ui, sans-serif;
-  --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: "Plus Jakarta Sans", "Inter", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, "Cascadia Mono", monospace;
-  --font-pixel: "Silkscreen", "JetBrains Mono", monospace;
-
-  --color-ink: #04090a;
-  --color-ink-2: #071214;
-  --color-foam: #e6f7f3;
-  --color-mute: #8ba7a3;
-  --color-faint: #5a7673;
-  --color-teal: #3ee6cc;
-  --color-teal-deep: #0e5f5a;
-  --color-line: rgba(255, 255, 255, 0.09);
+  --color-obsidian: #07080c;
+  --color-obsidian-2: #0c0e14;
+  --ease-spring: cubic-bezier(0.32, 1.28, 0.5, 1);
+  --ease-out-expo: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-@property --a {
-  syntax: "<angle>";
-  inherits: false;
-  initial-value: 0deg;
+html,
+body,
+#root {
+  height: 100%;
 }
-
 html {
+  background: #07080c;
   scroll-behavior: smooth;
-  background: var(--color-ink);
 }
 body {
   margin: 0;
-  background: var(--color-ink);
-  color: var(--color-foam);
+  background: #07080c;
+  color: #eef0f6;
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
+h1,
+h2,
+h3 {
+  text-wrap: balance;
+}
+p {
+  text-wrap: pretty;
+}
 ::selection {
-  background: var(--color-teal);
-  color: var(--color-ink);
+  background: rgba(130, 170, 255, 0.4);
+}
+.tnum {
+  font-variant-numeric: tabular-nums;
 }
 
-/* Glass: one recipe, three strengths. */
-.glass {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.025));
-  border: 1px solid var(--color-line);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.08),
-    0 24px 60px -30px rgba(0, 0, 0, 0.8);
-  backdrop-filter: blur(18px) saturate(1.3);
-  -webkit-backdrop-filter: blur(18px) saturate(1.3);
+/* ───────── Chameleon: every surface reads the wallpaper palette ───────── */
+.wp-root {
+  --wp-tint-rgb: 18, 22, 34;
+  --wp-accent-rgb: 120, 170, 255;
+  --wp-glow-rgb: 120, 170, 255;
+  --wp-on-accent: #07080c;
+  --wp-glass-a: 0.62;
+  --wp-surface-glass: linear-gradient(145deg, rgba(var(--wp-tint-rgb), var(--wp-glass-a)), rgba(14, 16, 22, 0.72));
+  color: #eef0f6;
+  font-family: var(--font-sans);
 }
-.glass-strong {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.04));
+
+.glass-qs {
+  background: var(--wp-surface-glass);
+  backdrop-filter: blur(44px) saturate(190%) brightness(1.05);
+  -webkit-backdrop-filter: blur(44px) saturate(190%) brightness(1.05);
   border: 1px solid rgba(255, 255, 255, 0.14);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.14),
-    0 30px 80px -30px rgba(0, 0, 0, 0.9);
-  backdrop-filter: blur(26px) saturate(1.5);
-  -webkit-backdrop-filter: blur(26px) saturate(1.5);
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.25),
+    0 40px 90px -24px rgba(0, 0, 0, 0.7),
+    0 0 0 0.5px rgba(0, 0, 0, 0.5);
+}
+.glass-dock {
+  background: linear-gradient(180deg, rgba(var(--wp-tint-rgb), calc(var(--wp-glass-a) - 0.12)), rgba(12, 14, 20, 0.6));
+  backdrop-filter: blur(36px) saturate(180%);
+  -webkit-backdrop-filter: blur(36px) saturate(180%);
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
+}
+.glass-flyout {
+  background: linear-gradient(160deg, rgba(var(--wp-tint-rgb), 0.7), rgba(12, 14, 20, 0.78));
+  backdrop-filter: blur(40px) saturate(190%);
+  -webkit-backdrop-filter: blur(40px) saturate(190%);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    0 30px 70px -20px rgba(0, 0, 0, 0.7);
+}
+.glass-window {
+  background: rgb(16, 18, 24);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    0 30px 80px -20px rgba(0, 0, 0, 0.75),
+    0 0 0 0.5px rgba(0, 0, 0, 0.6);
+}
+.mica {
+  background: linear-gradient(180deg, rgba(var(--wp-tint-rgb), 0.55), rgba(14, 16, 22, 0.7));
+  backdrop-filter: blur(30px) saturate(160%);
+  -webkit-backdrop-filter: blur(30px) saturate(160%);
+}
+.hair {
+  border: 1px solid rgba(255, 255, 255, 0.08);
 }
 
-/* A fixed 4x4 dither pattern for static decoration (no canvas needed). */
-.dither-static {
-  background-image:
-    linear-gradient(90deg, rgba(62, 230, 204, 0.55) 50%, transparent 50%),
-    linear-gradient(rgba(62, 230, 204, 0.55) 50%, transparent 50%);
-  background-size: 4px 4px, 4px 4px;
-  background-position: 0 0, 2px 2px;
-  mix-blend-mode: screen;
+/* ───────── Motion ───────── */
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.spin {
+  animation: spin 0.9s linear infinite;
+}
+@keyframes qs-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes flyout-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes win-in {
+  from {
+    opacity: 0;
+    transform: var(--win-t) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: var(--win-t) scale(1);
+  }
+}
+@keyframes row-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.qs-in {
+  animation: qs-in 0.42s var(--ease-spring) both;
+}
+.flyout-in {
+  animation: flyout-in 0.26s var(--ease-out-expo) both;
+}
+.row-in {
+  animation: row-in 0.3s var(--ease-out-expo) both;
 }
 
-.eyebrow {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--color-teal);
+/* Edge effects: only transform and opacity move. */
+@keyframes edge-rot {
+  to {
+    transform: translate(-50%, -50%) rotate(360deg);
+  }
 }
-
-.pixel-mask {
-  image-rendering: pixelated;
+@keyframes edge-breathe {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 1;
+  }
 }
-
-/* ------------------------------------------------------------------ */
-/* Charging previews: durations match the Windows build.              */
-/* ------------------------------------------------------------------ */
-@keyframes fx-edge-in {
-  0% { opacity: 0; }
-  15% { opacity: 1; }
-  72% { opacity: 0.9; }
-  100% { opacity: 0; }
+@keyframes aurora-a {
+  0% {
+    transform: translate3d(-12%, -6%, 0) rotate(-8deg) scale(1);
+  }
+  100% {
+    transform: translate3d(14%, 8%, 0) rotate(7deg) scale(1.18);
+  }
 }
-@keyframes fx-spin {
-  to { --a: 360deg; }
+@keyframes aurora-b {
+  0% {
+    transform: translate3d(10%, 2%, 0) rotate(6deg) scale(1.1);
+  }
+  100% {
+    transform: translate3d(-14%, -4%, 0) rotate(-10deg) scale(0.92);
+  }
 }
-@keyframes fx-ring {
-  0% { transform: translate(-50%, -50%) scale(0.5); opacity: 0; }
-  12% { opacity: 0.75; }
-  100% { transform: translate(-50%, -50%) scale(2.6); opacity: 0; }
+@keyframes aurora-c {
+  0% {
+    transform: translate3d(-6%, 6%, 0) rotate(2deg) scale(0.95);
+  }
+  100% {
+    transform: translate3d(8%, -8%, 0) rotate(-6deg) scale(1.2);
+  }
 }
-@keyframes fx-medal {
-  0% { transform: translate(-50%, -80%) scale(0.7); opacity: 0; }
-  14% { transform: translate(-50%, 0) scale(1.04); opacity: 1; }
-  22% { transform: translate(-50%, 0) scale(1); }
-  76% { transform: translate(-50%, 0) scale(1); opacity: 1; }
-  100% { transform: translate(-50%, -30%) scale(0.92); opacity: 0; }
+@keyframes halo-pulse {
+  0%,
+  100% {
+    opacity: 0.35;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.9;
+    transform: scale(1.015);
+  }
 }
-@keyframes fx-pill {
-  0% { transform: translate(-50%, -60%) scale(0.9); opacity: 0; }
-  20% { transform: translate(-50%, 0) scale(1); opacity: 1; }
-  80% { transform: translate(-50%, 0) scale(1); opacity: 1; }
-  100% { transform: translate(-50%, -30%) scale(0.96); opacity: 0; }
-}
-@keyframes fx-breathe {
-  0%, 100% { transform: scale(1); opacity: 0.9; }
-  50% { transform: scale(1.35); opacity: 0.5; }
-}
-@keyframes fx-tide {
-  0% { transform: scaleX(0); opacity: 0; }
-  8% { opacity: 1; }
-  45% { transform: scaleX(1); }
-  80% { transform: scaleX(1); opacity: 1; }
-  100% { transform: scaleX(1); opacity: 0; }
-}
-@keyframes fx-bloom {
-  0% { transform: scale(0.7, 0.35); opacity: 0; }
-  20% { opacity: 0.95; }
-  45% { transform: scale(1, 1); }
-  72% { transform: scale(1.04, 1.06); opacity: 0.85; }
-  100% { transform: scale(1, 0.8); opacity: 0; }
-}
-@keyframes fx-aurora {
-  0% { transform: translateX(var(--from)); opacity: 0; }
-  25% { opacity: 1; }
-  90% { opacity: 0.85; }
-  100% { transform: translateX(var(--to)); opacity: 0; }
-}
-
-/* Marquee-free subtle float for hero chips */
-@keyframes float-y {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-6px); }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  html { scroll-behavior: auto; }
-  *, *::before, *::after {
-    animation-duration: 0.001ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.001ms !important;
+@keyframes burst {
+  0% {
+    opacity: 0;
+  }
+  12% {
+    opacity: 1;
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
   }
 }
 
-/* Native range, styled once. */
-input[type="range"].wp-range {
-  -webkit-appearance: none;
-  appearance: none;
-  height: 4px;
-  border-radius: 999px;
-  background: linear-gradient(90deg, var(--color-teal) var(--fill, 50%), rgba(255, 255, 255, 0.14) var(--fill, 50%));
-  outline: none;
+/* Site scroll choreography */
+.reveal {
+  opacity: 0;
+  transform: translate3d(0, 18px, 0);
+  transition:
+    opacity 0.7s var(--ease-out-expo),
+    transform 0.7s var(--ease-out-expo);
+  transition-delay: var(--d, 0ms);
 }
-input[type="range"].wp-range::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
-  cursor: pointer;
+.reveal.in {
+  opacity: 1;
+  transform: none;
 }
-input[type="range"].wp-range::-moz-range-thumb {
-  width: 16px;
-  height: 16px;
-  border: 0;
-  border-radius: 50%;
-  background: #fff;
-  cursor: pointer;
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.thin-scroll::-webkit-scrollbar {
+  width: 8px;
+}
+.thin-scroll::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.14);
+  border-radius: 8px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reveal {
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
+  .edge-anim,
+  .edge-anim * {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+  .qs-in,
+  .flyout-in,
+  .row-in {
+    animation: none;
+  }
+}
+
 :focus-visible {
-  outline: 2px solid var(--color-teal);
+  outline: 2px solid rgb(var(--wp-accent-rgb, 120 170 255));
   outline-offset: 2px;
 }

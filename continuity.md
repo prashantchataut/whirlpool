@@ -264,3 +264,7 @@ the fallback build, then HUDs, DPI, Settings, crossfade, site.
 | Not started | HUDs, Settings redesign, wallpaper crossfade and per-display sources, new site captures, release. | see STATUS.md |
 
 How to iterate: push, run `dpi.yml` with `workflow_dispatch` on the branch (about 12 to 35 minutes), download the `dpi-*` artifacts, look, measure, repeat. The sandbox used here had no Rust toolchain; CI compiled everything.
+
+## Web workspace and site redesign (branch feat/web-workspace-redesign)
+
+`site/` now holds a browser simulation of the shell (`site/src/os`) and a redesigned showcase (`site/src/site`): wallpaper-tinted quick settings with inline Wi-Fi and Bluetooth pages, taskbar window previews with a close button, Glow Edge (default) and Aurora effects, liquid-glass sliders, redesigned Settings. Details, decisions and next steps are in `site/CONTINUITY.md` and `site/RULES.md`. The simulation is not the Windows program; no Rust was changed, so the same changes are still to port natively (quick settings sub-pages, preview close, default charge style, removal of Surge). 4kwallpapers.com pictures are not used (403 from automation, personal use only); wallpapers are original generated art. Renders are in `docs/previews/web-workspace/`. A personal access token was pasted into the chat again: revoke it.
