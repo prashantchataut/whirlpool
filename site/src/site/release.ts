@@ -20,4 +20,9 @@ export const FILES = [
 ] as const;
 
 /** SHA-256 and size of each asset, copied from the published release's SHA256SUMS.txt and asset list. */
-export const META: Record<string, { sha: string; size: string }> = {};
+export const META: Record<string, { sha: string; size: string }> = {
+  "Whirlpool-Setup.exe": { sha: "d432ab5b66c93fb97c85a5d79a2ca89f3d2bd95d582402e33aa3f4e3809134d8", size: "11.4 MB" },
+  "Whirlpool-Setup-arm64.exe": { sha: "80d025684cc824d36a51c472e6838cbf30bb1c7f6467d1e47e47019d1ed4620c", size: "11.0 MB" },
+  "Whirlpool-x64.zip": { sha: "0aabc0c1ad831c2880d348760294b7ac1a48c1f7189c8e7f27dd448866d8b231", size: "10.7 MB" },
+  "Whirlpool-arm64.zip": { sha: "1e98fa4728b9f4c39b99b7d2c5c87ced62260ddd5f6466cf869f24c394bc2cf2", size: "10.2 MB" },
+};

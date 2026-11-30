@@ -1,3 +1,11 @@
+# Session 15 (direct commits to main; pre-release `4.2.0-rc11`)
+
+**Release:** `v4.2.0-rc11`, pre-release (gate not passed: unsigned, no personal-desktop run, no ARM hardware run). Built by the Release workflow from the tag (run 46379776939). `Whirlpool-Setup.exe` was downloaded from the release and its SHA-256 matched `SHA256SUMS.txt`. The installer was not run.
+
+**Done, checked in a browser (Playwright, 1440x900, 21 assertions):** the website and the browser workspace only. Dynamic Island (charging with Glow Edge or Aurora, Wi-Fi, Bluetooth, volume, brightness, focus, media, drop shelf), five wallpapers with three live layers, palette cache, low power mode, six-page Settings, four-section site. These are simulations of the shell; they are not in the Windows binaries.
+
+**Not done:** the same island, wallpapers and quick-settings switchers in the native Rust program. The sandbox has no Windows target, and Rule 3 forbids shipping uncompiled code. The requested version `v2.5.0` was not used because it sorts below every `4.x` tag and would break the updater.
+
 # Session 13 (direct commits to main; pre-release `4.2.0-rc10`)
 
 **Done, compiled in CI:** studio placeholder tints, quick settings footer without a battery cluster, palette placeholder, five shorter strings. Capture driver: dark mode, hides desktop icons, a real system media session with a drawn cover (`scripts/stage-media.ps1`), closes runner dialog boxes by class and logs them. Four runner rounds: round 1 (existing frames, 1:1) found the paging-file dialog in the middle of quick settings, "Plugged in" over the footer links, blank white studio tiles, light panels on a dark shell, a placeholder cut off in the palette; round 2 fixed the first three and showed the cover art not loading and light panels; round 3 fixed both (StorageFile, dark mode) and showed the dialog back (also blurred behind the palette); round 4 closed it and is the published set, `docs/captures/session13/`.

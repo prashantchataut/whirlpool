@@ -24,7 +24,7 @@ The directive for this session described a desktop app with CSS springs. The Win
 | Performance | Low power mode, rAF stopped when hidden/off-screen, palette cache in localStorage | `site/src/os/{palette.ts,Live.tsx,Settings.tsx}` |
 | Site | Four sections, no gradients, Inter + JetBrains Mono, live playground | `site/src/site/` |
 
-Version note: the directive named `v2.5.0`, which would sort below every `4.x` tag and break the updater's ordering, so the release is the next real tag, `v4.2.0-rc11` (already in CHANGELOG), published as a pre-release by the tag workflow. Links on the site name the tag because `releases/latest` skips pre-releases. A personal access token was pasted into the chat again: revoke it.
+Version note: the directive named `v2.5.0`, which would sort below every `4.x` tag and break the updater's ordering, so the release is the next real tag, `v4.2.0-rc11` (already in CHANGELOG), published as a pre-release by the tag workflow. Links on the site name the tag because `releases/latest` skips pre-releases. Release run 46379776939 built `v4.2.0-rc11` (installer hash checked against SHA256SUMS.txt). A personal access token was pasted into the chat again: revoke it.
 
 ## Session 13 (main, pre-release 4.2.0-rc10)
 
