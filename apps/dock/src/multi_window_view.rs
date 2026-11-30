@@ -19,11 +19,11 @@ use windows::{
             Input::KeyboardAndMouse::{GetAsyncKeyState, VK_ESCAPE, VK_LBUTTON},
             WindowsAndMessaging::{
                 CreateWindowExW, DefWindowProcW, DestroyWindow, GetCursorPos, HWND_TOPMOST,
-                IDC_ARROW, KillTimer, LoadCursorW, MA_NOACTIVATE, RegisterClassW, SWP_NOACTIVATE,
-                SWP_SHOWWINDOW, SetTimer, SetWindowPos, WM_LBUTTONDOWN, WM_LBUTTONUP,
-                WM_MOUSEACTIVATE, WM_MOUSEWHEEL, WM_RBUTTONUP, WM_TIMER, WNDCLASSW,
-                WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
-                WS_POPUP,
+                IDC_ARROW, KillTimer, LoadCursorW, MA_NOACTIVATE, PostMessageW, RegisterClassW,
+                SWP_NOACTIVATE, SWP_SHOWWINDOW, SetTimer, SetWindowPos, WM_CLOSE, WM_LBUTTONDOWN,
+                WM_LBUTTONUP, WM_MBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEWHEEL, WM_RBUTTONUP,
+                WM_TIMER, WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW,
+                WS_EX_TOPMOST, WS_POPUP,
             },
         },
     },
@@ -43,7 +43,12 @@ const TIMER: usize = 1;
 const PADDING: f32 = 18.0;
 const GAP: f32 = 12.0;
 const CARD_WIDTH: f32 = 216.0;
-const CARD_HEIGHT: f32 = 164.0;
+const CARD_HEIGHT: f32 = 188.0;
+/// The strip above the live thumbnail: title on the left, close button on the right.
+/// DWM draws thumbnails over composition visuals, so nothing may overlap them.
+const STRIP: f32 = 34.0;
+const CLOSE_SIZE: f32 = 22.0;
+const CLOSE_INSET: f32 = 6.0;
 const HEADER: f32 = 24.0;
 const ARC: f32 = 16.0;
 const OPEN_SECONDS: f32 = 0.2;
@@ -126,6 +131,13 @@ impl MultiWindowLayout {
         self.cards.iter().position(|rect| contains(*rect, point))
     }
 
+    /// The card whose close button is under `point`.
+    fn hit_close(&self, point: POINT, scale: f32) -> Option<usize> {
+        self.cards
+            .iter()
+            .position(|rect| contains(close_rect(*rect, scale), point))
+    }
+
     fn keeps_open(&self, anchor: RECT, point: POINT) -> bool {
         if contains(self.bounds, point) || contains(anchor, point) {
             return true;
@@ -150,6 +162,29 @@ impl MultiWindowLayout {
     }
 }
 
+/// The close button of a card, in the view's coordinates (a little larger than it is drawn).
+fn close_rect(card: RECT, scale: f32) -> RECT {
+    let pad = (3.0 * scale) as i32;
+    let size = (CLOSE_SIZE * scale).round() as i32;
+    let right = card.right - (CLOSE_INSET * scale).round() as i32;
+    let top = card.top + (CLOSE_INSET * scale).round() as i32;
+    RECT {
+        left: right - size - pad,
+        top: top - pad,
+        right: right + pad,
+        bottom: top + size + pad,
+    }
+}
+
+/// What a click on the view chose.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pick {
+    /// Bring this window forward.
+    Open(isize),
+    /// Close this window, straight from its preview.
+    Close(isize),
+}
+
 fn contains(rect: RECT, point: POINT) -> bool {
     point.x >= rect.left && point.x < rect.right && point.y >= rect.top && point.y < rect.bottom
 }
@@ -157,6 +192,8 @@ fn contains(rect: RECT, point: POINT) -> bool {
 struct Card {
     root: ContainerVisual,
     highlight: SpriteVisual,
+    /// The red disc under the close glyph, lit while the pointer is over it.
+    close_hot: SpriteVisual,
 }
 
 pub struct MultiWindowView {
@@ -165,6 +202,9 @@ pub struct MultiWindowView {
     target: Option<DesktopWindowTarget>,
     thumbnails: Thumbnails,
     windows: Vec<isize>,
+    /// Windows this view asked to close that the tracker has not dropped yet.
+    closing: Vec<isize>,
+    screen: RECT,
     layout: MultiWindowLayout,
     anchor: RECT,
     scale: f32,
@@ -175,12 +215,13 @@ pub struct MultiWindowView {
     animated: bool,
     left_at: Option<Instant>,
     pressed: Option<usize>,
+    pressed_close: Option<usize>,
     mouse_was_down: bool,
     foreground: isize,
     /// The card lit when the opened view was last drawn. Once open, only that
     /// changes what it shows, so a tick that finds it the same touches
     /// nothing: no composition batch and no DWM work while the view rests.
-    drawn: Option<Option<usize>>,
+    drawn: Option<(Option<usize>, Option<usize>)>,
 }
 
 /// Where the view opens: the app's icon and display, and the screen edge
@@ -234,6 +275,8 @@ impl MultiWindowView {
             thumbnails: Thumbnails::new(hwnd),
             layout: MultiWindowLayout::new(at.screen, at.icon, at.edge, scale, windows.len()),
             windows,
+            closing: Vec::new(),
+            screen: at.screen,
             anchor: at.icon,
             scale,
             theme,
@@ -244,6 +287,7 @@ impl MultiWindowView {
             animated: animations_enabled(),
             left_at: None,
             pressed: None,
+            pressed_close: None,
             mouse_was_down: false,
             foreground: tracker::foreground_window(),
         };
@@ -284,8 +328,12 @@ impl MultiWindowView {
     }
 
     pub fn matches(&self, windows: &[isize]) -> bool {
-        self.windows.len() == windows.len()
-            && self.windows.iter().all(|hwnd| windows.contains(hwnd))
+        let live: Vec<isize> = windows
+            .iter()
+            .copied()
+            .filter(|hwnd| !self.closing.contains(hwnd))
+            .collect();
+        self.windows.len() == live.len() && self.windows.iter().all(|hwnd| live.contains(hwnd))
     }
 
     fn local_cursor(&self) -> Result<POINT> {
@@ -393,8 +441,8 @@ impl MultiWindowView {
             } else {
                 title
             };
-            if title.chars().count() > 27 {
-                title = title.chars().take(26).chain(['…']).collect();
+            if title.chars().count() > 20 {
+                title = title.chars().take(19).chain(['…']).collect();
             }
             let label = gfx.text_brush(&title, self.scale, false, ink)?;
             let caption = c.CreateSpriteVisual()?;
@@ -405,14 +453,74 @@ impl MultiWindowView {
             })?;
             caption.SetOffset(Vector3 {
                 X: 10.0 * self.scale,
-                Y: size.Y - 29.0 * self.scale,
+                Y: (STRIP - label.height / self.scale) / 2.0 * self.scale,
                 Z: 0.0,
             })?;
             card.Children()?.InsertAtTop(&caption)?;
+            // Close button: a dark disc, a red disc over it while hovered, and the glyph.
+            let disc = CLOSE_SIZE * self.scale;
+            let corner = c.CreateRoundedRectangleGeometry()?;
+            corner.SetSize(Vector2 { X: disc, Y: disc })?;
+            corner.SetCornerRadius(Vector2 {
+                X: disc / 2.0,
+                Y: disc / 2.0,
+            })?;
+            let disc_clip = c.CreateGeometricClipWithGeometry(&corner)?;
+            let disc_at = Vector3 {
+                X: size.X - disc - CLOSE_INSET * self.scale,
+                Y: CLOSE_INSET * self.scale,
+                Z: 0.0,
+            };
+            let close_bg = c.CreateSpriteVisual()?;
+            close_bg.SetSize(Vector2 { X: disc, Y: disc })?;
+            close_bg.SetOffset(disc_at)?;
+            close_bg.SetClip(&disc_clip)?;
+            close_bg.SetBrush(&c.CreateColorBrushWithColor(if self.theme.light {
+                Color {
+                    A: 46,
+                    R: 20,
+                    G: 20,
+                    B: 24,
+                }
+            } else {
+                Color {
+                    A: 70,
+                    R: 255,
+                    G: 255,
+                    B: 255,
+                }
+            })?)?;
+            card.Children()?.InsertAtTop(&close_bg)?;
+            let close_hot = c.CreateSpriteVisual()?;
+            close_hot.SetSize(Vector2 { X: disc, Y: disc })?;
+            close_hot.SetOffset(disc_at)?;
+            close_hot.SetClip(&c.CreateGeometricClipWithGeometry(&corner)?)?;
+            close_hot.SetBrush(&c.CreateColorBrushWithColor(Color {
+                A: 235,
+                R: 232,
+                G: 64,
+                B: 58,
+            })?)?;
+            close_hot.SetOpacity(0.0)?;
+            card.Children()?.InsertAtTop(&close_hot)?;
+            let cross = gfx.text_brush("×", self.scale, true, ink)?;
+            let glyph = c.CreateSpriteVisual()?;
+            glyph.SetBrush(&cross.brush)?;
+            glyph.SetSize(Vector2 {
+                X: cross.width,
+                Y: cross.height,
+            })?;
+            glyph.SetOffset(Vector3 {
+                X: disc_at.X + (disc - cross.width) / 2.0,
+                Y: disc_at.Y + (disc - cross.height) / 2.0,
+                Z: 0.0,
+            })?;
+            card.Children()?.InsertAtTop(&glyph)?;
             layers.InsertAtTop(&card)?;
             self.cards.push(Card {
                 root: card,
                 highlight,
+                close_hot,
             });
         }
         if let Some(target) = &self.target {
@@ -431,8 +539,11 @@ impl MultiWindowView {
             1.0
         };
         let eased = 1.0 - (1.0 - progress).powi(3);
-        let hovered = self.layout.hit(self.local_cursor()?);
-        if progress >= 1.0 && self.drawn == Some(hovered) {
+        let cursor = self.local_cursor()?;
+        let hot = self.layout.hit_close(cursor, self.scale);
+        let hovered = self.layout.hit(cursor);
+        let state = (hovered, hot);
+        if progress >= 1.0 && self.drawn == Some(state) {
             return Ok(());
         }
         let center = (self.anchor.left + (self.anchor.right - self.anchor.left) / 2
@@ -457,20 +568,22 @@ impl MultiWindowView {
             card.root.SetOpacity(eased)?;
             card.highlight
                 .SetOpacity(if hovered == Some(index) { 1.0 } else { 0.0 })?;
+            card.close_hot
+                .SetOpacity(if hot == Some(index) { 1.0 } else { 0.0 })?;
             if let Some(&hwnd) = self.windows.get(self.page + index) {
                 self.thumbnails.place_preview(
                     hwnd,
                     RECT {
                         left: (x + 4.0 * self.scale).round() as i32,
-                        top: (y + 4.0 * self.scale).round() as i32,
+                        top: (y + STRIP * self.scale).round() as i32,
                         right: (x + width - 4.0 * self.scale).round() as i32,
-                        bottom: (y + (CARD_HEIGHT - 31.0) * self.scale).round() as i32,
+                        bottom: (y + (CARD_HEIGHT - 6.0) * self.scale).round() as i32,
                     },
                     (255.0 * eased) as u8,
                 );
             }
         }
-        self.drawn = (progress >= 1.0).then_some(hovered);
+        self.drawn = (progress >= 1.0).then_some(state);
         // Run quickly only during the opening view animation. Nothing is polled
         // when the popup is closed, and thumbnail pixels are maintained by DWM.
         unsafe {
@@ -519,23 +632,82 @@ impl MultiWindowView {
 
     fn press_at(&mut self, point: POINT) {
         // Do not select a card while it is still moving past another card.
-        self.pressed = if !self.animated || self.opened.elapsed().as_secs_f32() >= OPEN_SECONDS {
-            self.layout.hit(point)
-        } else {
-            None
-        };
+        let ready = !self.animated || self.opened.elapsed().as_secs_f32() >= OPEN_SECONDS;
+        self.pressed_close = ready
+            .then(|| self.layout.hit_close(point, self.scale))
+            .flatten();
+        self.pressed = (ready && self.pressed_close.is_none())
+            .then(|| self.layout.hit(point))
+            .flatten();
     }
 
-    pub fn release(&mut self) -> Result<Option<isize>> {
+    pub fn release(&mut self) -> Result<Option<Pick>> {
         Ok(self.release_at(self.local_cursor()?))
     }
 
-    fn release_at(&mut self, point: POINT) -> Option<isize> {
+    fn release_at(&mut self, point: POINT) -> Option<Pick> {
+        if let Some(pressed) = self.pressed_close.take() {
+            self.pressed = None;
+            return (self.layout.hit_close(point, self.scale) == Some(pressed))
+                .then(|| self.windows.get(self.page + pressed).copied())
+                .flatten()
+                .map(Pick::Close);
+        }
         let hit = self.layout.hit(point);
         self.pressed
             .take()
             .filter(|pressed| Some(*pressed) == hit)
             .and_then(|index| self.windows.get(self.page + index).copied())
+            .map(Pick::Open)
+    }
+
+    /// Middle click on a card: the window to close, without opening it.
+    pub fn middle_release(&self) -> Result<Option<isize>> {
+        let hit = self.layout.hit(self.local_cursor()?);
+        Ok(hit.and_then(|index| self.windows.get(self.page + index).copied()))
+    }
+
+    /// Asks `hwnd` to close and takes its card out of the view, which reflows around the rest.
+    /// Returns false when no window is left to show.
+    pub fn close_window(&mut self, gfx: &Gfx, hwnd: isize) -> Result<bool> {
+        // SAFETY: Only a message without data is posted; a window that is gone ignores it.
+        unsafe {
+            let _ = PostMessageW(Some(HWND(hwnd as *mut _)), WM_CLOSE, WPARAM(0), LPARAM(0));
+        }
+        self.closing.push(hwnd);
+        self.windows.retain(|window| *window != hwnd);
+        self.pressed = None;
+        self.pressed_close = None;
+        if self.windows.is_empty() {
+            return Ok(false);
+        }
+        let per_page = self.layout.per_page.max(1);
+        if self.page >= self.windows.len() {
+            self.page = (self.windows.len() - 1) / per_page * per_page;
+        }
+        self.layout = MultiWindowLayout::new(
+            self.screen,
+            self.anchor,
+            self.layout.edge,
+            self.scale,
+            self.windows.len(),
+        );
+        let bounds = self.layout.bounds;
+        // SAFETY: Our own window; moved and resized without taking the focus.
+        unsafe {
+            SetWindowPos(
+                self.hwnd,
+                Some(HWND_TOPMOST),
+                bounds.left,
+                bounds.top,
+                bounds.right - bounds.left,
+                bounds.bottom - bounds.top,
+                SWP_NOACTIVATE | SWP_SHOWWINDOW,
+            )?;
+        }
+        self.rebuild(gfx)?;
+        self.update()?;
+        Ok(true)
     }
 
     pub fn scroll(&mut self, gfx: &Gfx, previous: bool) -> Result<()> {
@@ -579,6 +751,7 @@ unsafe extern "system" fn multi_window_view_proc(
         WM_TIMER if w.0 == TIMER => app::multi_window_view_tick(),
         WM_LBUTTONDOWN => app::multi_window_view_press(),
         WM_LBUTTONUP => app::multi_window_view_release(),
+        WM_MBUTTONUP => app::multi_window_view_middle(),
         WM_RBUTTONUP => app::multi_window_view_dismiss(),
         WM_MOUSEWHEEL => app::multi_window_view_scroll(((w.0 >> 16) as i16) > 0),
         _ => return unsafe { DefWindowProcW(hwnd, msg, w, l) },
@@ -685,8 +858,8 @@ mod tests {
                     .ok_or_else(|| anyhow::anyhow!("DWM did not place the preview"))?;
                 assert_eq!(
                     image.bottom,
-                    (rect.top as f32 + (CARD_HEIGHT - 31.0) * view.scale).round() as i32,
-                    "each preview must align with its card's caption baseline"
+                    (rect.top as f32 + (CARD_HEIGHT - 6.0) * view.scale).round() as i32,
+                    "each preview must end just above its card's bottom edge"
                 );
             }
             let hwnd = view.hwnd;
@@ -703,7 +876,10 @@ mod tests {
                 y: (rect.top + rect.bottom) / 2,
             };
             view.press_at(point);
-            assert_eq!(view.release_at(point), Some(windows[view.layout.per_page]));
+            assert_eq!(
+                view.release_at(point),
+                Some(Pick::Open(windows[view.layout.per_page]))
+            );
             view.press_at(point);
             assert_eq!(
                 view.release_at(POINT { x: 0, y: 0 }),
@@ -712,7 +888,7 @@ mod tests {
             );
             view.scroll(&gfx, true)?;
             view.press_at(point);
-            assert_eq!(view.release_at(point), Some(windows[0]));
+            assert_eq!(view.release_at(point), Some(Pick::Open(windows[0])));
             drop(view);
             assert!(
                 !unsafe { IsWindow(Some(hwnd)) }.as_bool(),

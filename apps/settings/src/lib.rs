@@ -7,6 +7,7 @@
 mod app;
 mod chrome;
 mod design;
+mod devices;
 mod extras;
 mod glyphs;
 mod hub;

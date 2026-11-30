@@ -1636,11 +1636,7 @@ impl Settings {
                             "charging-style",
                             &mut config.charging_style,
                             &[
-                                (ChargingStyle::Surge, t.get("chargeSurge")),
-                                (ChargingStyle::Halo, t.get("chargeHalo")),
                                 (ChargingStyle::Edge, t.get("chargeEdge")),
-                                (ChargingStyle::Tide, t.get("chargeTide")),
-                                (ChargingStyle::Bloom, t.get("chargeBloom")),
                                 (ChargingStyle::Aurora, t.get("chargeAurora")),
                             ],
                         );

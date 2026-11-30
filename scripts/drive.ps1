@@ -542,6 +542,72 @@ Scenario 'notification center: history, repeat folding, grouping' {
     Key ([byte[]](0x1B))
 }
 
+# 4.3: what the release adds, photographed from the running app (plain Shot, outside the DPI matrix).
+Scenario 'v4.3 wallpaper pack in settings' {
+    KillAll
+    $env:WHIRLPOOL_PAGE = 'personalize'
+    $p = Start-Process $Exe -ArgumentList '--settings' -PassThru
+    Start-Sleep 9
+    Shot '43-settings-personalize'
+    foreach ($n in 1..8) { Wheel 6; Start-Sleep -Milliseconds 600; Shot ('43-settings-scroll{0:D2}' -f $n) }
+    Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+    Remove-Item Env:WHIRLPOOL_PAGE -ErrorAction SilentlyContinue
+    Start-Sleep 1
+}
+Scenario 'v4.3 taskbar previews with close buttons' {
+    Start-Dock '{"menuBar":true,"menuBarPosition":"top"}'
+    1..3 | ForEach-Object { Start-Process notepad.exe; Start-Sleep -Milliseconds 700 }
+    Start-Sleep 4
+    Shot '43-taskbar-before-hover'
+    $y = $screen.Height - 36
+    foreach ($pct in 36, 41, 46, 51, 56, 61, 66) {
+        Move-Mouse ([int]($screen.Width * $pct / 100)) $y
+        Start-Sleep -Milliseconds 1500
+        Shot "43-taskbar-hover-$pct"
+    }
+    Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+}
+Scenario 'v4.3 quick settings inline pages' {
+    # The runner has no Wi-Fi or Bluetooth radio, so the lists below are SAMPLE data
+    # (WHIRLPOOL_DEMO_DEVICES). The layout, glass and chevron behaviour are the app's own.
+    $env:WHIRLPOOL_DEMO_DEVICES = '1'
+    Start-Dock '{"menuBar":true,"menuBarPosition":"top"}'
+    & $Exe --quick-settings ($screen.Width - 12) 40 top
+    [void](Wait-Window 'Whirlpool Quick Settings')
+    Start-Sleep 2
+    Shot '43-quick-settings-split-pills'
+    Key ([byte[]](0x1B))
+    Start-Sleep 1
+    foreach ($page in 'wifi', 'bluetooth') {
+        $env:WHIRLPOOL_QUICK_PAGE = $page
+        & $Exe --quick-settings ($screen.Width - 12) 40 top
+        [void](Wait-Window 'Whirlpool Quick Settings')
+        Start-Sleep 3
+        Shot "43-quick-settings-$page-page"
+        Key ([byte[]](0x1B))
+        Start-Sleep 1
+    }
+    Remove-Item Env:WHIRLPOOL_QUICK_PAGE -ErrorAction SilentlyContinue
+    Remove-Item Env:WHIRLPOOL_DEMO_DEVICES -ErrorAction SilentlyContinue
+}
+Scenario 'v4.3 charging glow edge and aurora' {
+    Start-Dock '{"menuBar":true,"menuBarPosition":"top"}'
+    # Close anything an earlier scenario left in front of the desktop.
+    Get-Process | Where-Object { $_.MainWindowTitle -match 'Performance Options|System Properties' } | Stop-Process -Force -ErrorAction SilentlyContinue
+    & $Exe --hud charge 0
+    foreach ($ms in 500, 900, 1400) { Start-Sleep -Milliseconds $ms; Shot "43-charging-glow-edge-$ms" }
+    Start-Sleep 5
+    & $Exe --hud charge 1
+    foreach ($ms in 500, 900, 1400) { Start-Sleep -Milliseconds $ms; Shot "43-charging-aurora-$ms" }
+    Start-Sleep 5
+    & $Exe --hud wifi-name 1
+    Start-Sleep -Milliseconds 900
+    Shot '43-wifi-connected-hud'
+    Start-Sleep 3
+    & $Exe --hud bluetooth-name 1
+    Start-Sleep -Milliseconds 900
+    Shot '43-bluetooth-connected-hud'
+}
 Scenario 'quick settings with an edited tile grid' {
     Start-Dock '{"menuBar":true,"menuBarPosition":"top","quickTiles":[{"kind":"wifi","size":"wide"},{"kind":"bluetooth"},{"kind":"focus"},{"kind":"display"},{"kind":"sound","size":"wide"}]}'
     & $Exe --quick-settings ($screen.Width - 12) 40 top

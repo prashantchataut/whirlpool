@@ -53,6 +53,22 @@ pub enum Network {
     },
 }
 
+/// Name of the Wi-Fi network Windows uses to reach the internet, if it is a wireless one.
+#[must_use]
+pub fn wifi_ssid() -> Option<String> {
+    let profile = NetworkInformation::GetInternetConnectionProfile().ok()?;
+    if !profile.IsWlanConnectionProfile().ok()? {
+        return None;
+    }
+    let ssid = profile
+        .WlanConnectionProfileDetails()
+        .ok()?
+        .GetConnectedSsid()
+        .ok()?
+        .to_string();
+    (!ssid.is_empty()).then_some(ssid)
+}
+
 /// The connection Windows uses to reach the internet.
 #[must_use]
 pub fn network() -> Network {
