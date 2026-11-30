@@ -165,7 +165,8 @@ fn main() -> Result<()> {
                 "brightness" => (2, value),
                 "wifi" => (3, value),
                 "bluetooth" => (4, value),
-                _ => bail!("whirlpool --hud volume|muted|brightness|wifi|bluetooth <value>"),
+                "charge" => (5, value),
+                _ => bail!("whirlpool --hud volume|muted|brightness|wifi|bluetooth|charge <value>"),
             };
             app::request_hud(code, value);
             Ok(())

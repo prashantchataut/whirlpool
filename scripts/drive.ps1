@@ -542,6 +542,63 @@ Scenario 'notification center: history, repeat folding, grouping' {
     Key ([byte[]](0x1B))
 }
 
+# 4.3: what the release adds, photographed from the running app (plain Shot, outside the DPI matrix).
+Scenario 'v4.3 wallpaper pack in settings' {
+    KillAll
+    $env:WHIRLPOOL_PAGE = 'personalize'
+    $p = Start-Process $Exe -ArgumentList '--settings' -PassThru
+    Start-Sleep 9
+    Shot '43-settings-personalize'
+    Wheel 6; Start-Sleep -Milliseconds 800
+    Shot '43-settings-wallpapers'
+    Wheel 6; Start-Sleep -Milliseconds 800
+    Shot '43-settings-wallpapers-more'
+    Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+    Remove-Item Env:WHIRLPOOL_PAGE -ErrorAction SilentlyContinue
+    Start-Sleep 1
+}
+Scenario 'v4.3 taskbar previews with close buttons' {
+    Start-Dock '{"menuBar":true,"menuBarPosition":"top"}'
+    1..3 | ForEach-Object { Start-Process notepad.exe; Start-Sleep -Milliseconds 700 }
+    Start-Sleep 4
+    Shot '43-taskbar-before-hover'
+    $y = $screen.Height - 36
+    foreach ($pct in 36, 41, 46, 51, 56, 61, 66) {
+        Move-Mouse ([int]($screen.Width * $pct / 100)) $y
+        Start-Sleep -Milliseconds 1500
+        Shot "43-taskbar-hover-$pct"
+    }
+    Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+}
+Scenario 'v4.3 quick settings inline pages' {
+    Start-Dock '{"menuBar":true,"menuBarPosition":"top"}'
+    & $Exe --quick-settings ($screen.Width - 12) 40 top
+    [void](Wait-Window 'Whirlpool Quick Settings')
+    Start-Sleep 2
+    Shot '43-quick-settings-split-pills'
+    # The chevron of the Wi-Fi tile: first tile, right edge of its 320 px wide panel.
+    Click ($screen.Width - 12 - 320 + 12 + 127) 84
+    Start-Sleep 3
+    Shot '43-quick-settings-wifi-page'
+    Key ([byte[]](0x1B))
+}
+Scenario 'v4.3 charging glow edge and aurora' {
+    Start-Dock '{"menuBar":true,"menuBarPosition":"top"}'
+    & $Exe --hud charge 0
+    Start-Sleep -Milliseconds 1800
+    Shot '43-charging-glow-edge'
+    Start-Sleep 3
+    & $Exe --hud charge 1
+    Start-Sleep -Milliseconds 2200
+    Shot '43-charging-aurora'
+    & $Exe --hud wifi 4
+    Start-Sleep -Milliseconds 900
+    Shot '43-wifi-hud'
+    Start-Sleep 2
+    & $Exe --hud bluetooth 1
+    Start-Sleep -Milliseconds 900
+    Shot '43-bluetooth-hud'
+}
 Scenario 'quick settings with an edited tile grid' {
     Start-Dock '{"menuBar":true,"menuBarPosition":"top","quickTiles":[{"kind":"wifi","size":"wide"},{"kind":"bluetooth"},{"kind":"focus"},{"kind":"display"},{"kind":"sound","size":"wide"}]}'
     & $Exe --quick-settings ($screen.Width - 12) 40 top

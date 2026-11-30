@@ -2934,6 +2934,10 @@ impl App {
 
     /// The charger plugged in: a medallion drops in under the menu bar.
     fn start_charge(&mut self) {
+        self.start_charge_as(self.config.charging_style);
+    }
+
+    fn start_charge_as(&mut self, style: whirlpool_config::ChargingStyle) {
         if !self.config.charging_animation
             || self.charge.is_some()
             || self.fullscreen
@@ -2942,7 +2946,7 @@ impl App {
             return;
         }
         let percent = whirlpool_shell::system::battery().map_or(100, |battery| battery.percent);
-        self.charge = charge::Charge::play(&self.gfx, percent, self.config.charging_style);
+        self.charge = charge::Charge::play(&self.gfx, percent, style);
         if self.charge.is_some() {
             self.charging_shown = Some(Instant::now());
             // SAFETY: A timer on our own window; `mascot_tick` ends it with the animation.
@@ -3108,6 +3112,15 @@ impl App {
                 bars: (value & 0xff).clamp(0, 4) as u8,
             },
             4 => hud::Kind::Bluetooth { on: value != 0 },
+            // `whirlpool --hud charge 0|1`: plays Glow Edge (0) or Aurora (1) for a preview.
+            5 => {
+                self.start_charge_as(if value == 1 {
+                    whirlpool_config::ChargingStyle::Aurora
+                } else {
+                    whirlpool_config::ChargingStyle::Edge
+                });
+                return;
+            }
             _ => return,
         };
         self.show_hud(kind);
