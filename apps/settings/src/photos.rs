@@ -55,7 +55,11 @@ macro_rules! photo4k {
 }
 
 pub static PHOTOS: &[Photo] = &[
-    photo4k!("sakura-serenity", "Sakura Serenity", "Kunio Hori", 18189541),
+    // The website's Sakura Serenity (a cherry tree at dusk): the default, and the picture the
+    // quick settings, island and dock tint themselves from on a fresh install. Original artwork
+    // made for this project (pexels_id 0 means "not from Pexels"), upscaled from 1280 x 720.
+    photo!("sakura-serenity", "Sakura Serenity", "Whirlpool", 0),
+    photo4k!("sakura-bloom", "Sakura Bloom", "Kunio Hori", 18189541),
     photo4k!(
         "fuji-blossom",
         "Fuji Blossom Reflection",

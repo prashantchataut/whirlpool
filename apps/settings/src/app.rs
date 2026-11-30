@@ -1752,6 +1752,8 @@ impl Settings {
                             let (rect, response) =
                                 ui.allocate_exact_size(vec2(width, height), Sense::click());
                             let response = match photos::find(id) {
+                                Some(photo) if photo.pexels_id == 0 => response
+                                    .on_hover_text(format!("{} · made for Whirlpool", photo.title)),
                                 Some(photo) => response.on_hover_text(format!(
                                     "{} · pexels.com/photo/{}",
                                     photo.author, photo.pexels_id

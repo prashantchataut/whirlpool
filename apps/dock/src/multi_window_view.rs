@@ -40,19 +40,19 @@ use crate::{
 };
 
 const TIMER: usize = 1;
-const PADDING: f32 = 18.0;
+const PADDING: f32 = 12.0;
 const GAP: f32 = 12.0;
-const CARD_WIDTH: f32 = 216.0;
+const CARD_WIDTH: f32 = 220.0;
 const CARD_HEIGHT: f32 = 164.0;
 const HEADER: f32 = 24.0;
 /// Title strip at the top of each card: the title on the left, the close
 /// button on the right. The DWM thumbnail sits below it, because DWM draws
 /// thumbnails above composition visuals and would hide a button over it.
-const STRIP: f32 = 30.0;
-const CLOSE_SIZE: f32 = 24.0;
-const CLOSE_MARGIN_X: f32 = 5.0;
-const CLOSE_MARGIN_Y: f32 = 3.0;
-const ARC: f32 = 16.0;
+const STRIP: f32 = 32.0;
+const CLOSE_SIZE: f32 = 22.0;
+const CLOSE_MARGIN_X: f32 = 6.0;
+const CLOSE_MARGIN_Y: f32 = 5.0;
+const ARC: f32 = 20.0;
 const OPEN_SECONDS: f32 = 0.2;
 const LEAVE_DELAY: Duration = Duration::from_millis(220);
 
@@ -241,6 +241,8 @@ impl MultiWindowView {
         scale: f32,
         theme: Theme,
     ) -> Result<Self> {
+        // Dark wallpaper-tinted glass whatever the system theme: no white box, no sheen.
+        let theme = theme.as_flyout();
         // SAFETY: Class and window belong to this UI thread. Once created,
         // `view` owns the HWND even if subsequent graphics setup fails.
         let hwnd = unsafe {
@@ -354,7 +356,7 @@ impl MultiWindowView {
                 X: width,
                 Y: height,
             },
-            18.0 * self.scale,
+            20.0 * self.scale,
             self.scale,
         )?;
         layers.InsertAtTop(&panel)?;
@@ -398,26 +400,17 @@ impl MultiWindowView {
             let shape = c.CreateRoundedRectangleGeometry()?;
             shape.SetSize(size)?;
             shape.SetCornerRadius(Vector2 {
-                X: 12.0 * self.scale,
-                Y: 12.0 * self.scale,
+                X: 14.0 * self.scale,
+                Y: 14.0 * self.scale,
             })?;
             card.SetClip(&c.CreateGeometricClipWithGeometry(&shape)?)?;
             let background = c.CreateSpriteVisual()?;
             background.SetSize(size)?;
-            background.SetBrush(&c.CreateColorBrushWithColor(if self.theme.light {
-                Color {
-                    A: 56,
-                    R: 241,
-                    G: 241,
-                    B: 244,
-                }
-            } else {
-                Color {
-                    A: 40,
-                    R: 38,
-                    G: 38,
-                    B: 43,
-                }
+            background.SetBrush(&c.CreateColorBrushWithColor(Color {
+                A: 13,
+                R: 255,
+                G: 255,
+                B: 255,
             })?)?;
             card.Children()?.InsertAtTop(&background)?;
             let highlight = c.CreateSpriteVisual()?;
@@ -466,10 +459,10 @@ impl MultiWindowView {
                 Z: 0.0,
             })?;
             close_bg.SetBrush(&c.CreateColorBrushWithColor(Color {
-                A: 235,
-                R: 196,
-                G: 43,
-                B: 28,
+                A: 245,
+                R: 244,
+                G: 63,
+                B: 94,
             })?)?;
             let round = c.CreateRoundedRectangleGeometry()?;
             round.SetSize(Vector2 { X: side, Y: side })?;

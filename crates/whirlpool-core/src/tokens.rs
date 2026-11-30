@@ -49,7 +49,7 @@ pub const HUD_NUMBER: f32 = 12.0;
 pub const HUD_SMALL_PILL: (f32, f32) = (132.0, 40.0);
 
 /// Quick settings: width, and the tile height range.
-pub const QUICK_WIDTH: (f32, f32) = (320.0, 328.0);
+pub const QUICK_WIDTH: (f32, f32) = (360.0, 368.0);
 pub const QUICK_TILE_HEIGHT: (f32, f32) = (44.0, 48.0);
 
 /// Dock defaults for a profile that has never saved a size.

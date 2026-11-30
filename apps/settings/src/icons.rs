@@ -27,6 +27,16 @@ pub enum Icon {
     Focus,
     Display,
     Hotspot,
+    Sun,
+    Chevron,
+    Back,
+    Gear,
+    Power,
+    Sparkle,
+    Share,
+    Headphones,
+    Lock,
+    Check,
 }
 
 /// Points on a circular arc, angles in degrees (0 = right, clockwise).
@@ -229,6 +239,68 @@ pub fn paint(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
             line(arc(p(12.0, 13.0), 6.0 * u, 215.0, 325.0));
             line(arc(p(12.0, 13.0), 10.0 * u, 215.0, 325.0));
         }
+        Icon::Sun => {
+            painter.circle_stroke(p(12.0, 12.0), 4.2 * u, stroke);
+            for k in 0..8 {
+                let a = (k as f32 * 45.0).to_radians();
+                let (c, s) = (a.cos(), a.sin());
+                line(vec![
+                    p(12.0 + 7.4 * c, 12.0 + 7.4 * s),
+                    p(12.0 + 9.6 * c, 12.0 + 9.6 * s),
+                ]);
+            }
+        }
+        Icon::Chevron => line(vec![p(9.0, 5.5), p(15.5, 12.0), p(9.0, 18.5)]),
+        Icon::Back => line(vec![p(15.0, 5.5), p(8.5, 12.0), p(15.0, 18.5)]),
+        Icon::Gear => {
+            painter.circle_stroke(p(12.0, 12.0), 3.2 * u, stroke);
+            let mut ring = Vec::new();
+            for k in 0..=96 {
+                let a = (k as f32 * 3.75).to_radians();
+                // Eight teeth: the radius swells and falls as the angle turns.
+                let r = 8.0 + 1.9 * ((a * 8.0).cos() * 3.0).tanh();
+                ring.push(p(12.0 + r * a.cos(), 12.0 + r * a.sin()));
+            }
+            line(ring);
+        }
+        Icon::Power => {
+            line(arc(p(12.0, 12.5), 7.5 * u, -60.0, 240.0));
+            line(vec![p(12.0, 3.5), p(12.0, 11.5)]);
+        }
+        Icon::Sparkle => {
+            let star = |cx: f32, cy: f32, r: f32| {
+                line(vec![
+                    p(cx, cy - r),
+                    p(cx + r * 0.28, cy - r * 0.28),
+                    p(cx + r, cy),
+                    p(cx + r * 0.28, cy + r * 0.28),
+                    p(cx, cy + r),
+                    p(cx - r * 0.28, cy + r * 0.28),
+                    p(cx - r, cy),
+                    p(cx - r * 0.28, cy - r * 0.28),
+                    p(cx, cy - r),
+                ]);
+            };
+            star(10.5, 13.5, 7.5);
+            star(18.5, 5.5, 3.0);
+        }
+        Icon::Share => {
+            line(arc(p(12.0, 12.0), 3.0 * u, 0.0, 360.0));
+            line(arc(p(12.0, 12.0), 7.0 * u, -50.0, 50.0));
+            line(arc(p(12.0, 12.0), 7.0 * u, 130.0, 230.0));
+            line(arc(p(12.0, 12.0), 10.5 * u, -45.0, 45.0));
+            line(arc(p(12.0, 12.0), 10.5 * u, 135.0, 225.0));
+        }
+        Icon::Headphones => {
+            line(arc(p(12.0, 13.0), 8.0 * u, 180.0, 360.0));
+            boxed(p(3.5, 13.0), p(7.5, 20.0), 2.0);
+            boxed(p(16.5, 13.0), p(20.5, 20.0), 2.0);
+        }
+        Icon::Lock => {
+            boxed(p(5.5, 10.5), p(18.5, 20.0), 2.5);
+            line(arc(p(12.0, 10.5), 4.5 * u, 180.0, 360.0));
+        }
+        Icon::Check => line(vec![p(5.0, 12.5), p(10.0, 17.5), p(19.0, 7.0)]),
         Icon::Bolt => {
             line(vec![
                 p(13.5, 3.0),

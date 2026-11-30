@@ -28,6 +28,8 @@ pub struct Theme {
     pub light: bool,
     /// Blur what is behind the dock; without it the tint is drawn opaque.
     glass: bool,
+    /// No white gradient over the top of the surface (the window preview flyout).
+    no_sheen: bool,
     tint: Color,
     separator: Color,
     shadow: Color,
@@ -143,6 +145,7 @@ impl Theme {
             Self {
                 light,
                 glass,
+                no_sheen: false,
                 tint: if glass {
                     rgba(226, 250, 247, 54)
                 } else {
@@ -156,6 +159,7 @@ impl Theme {
             Self {
                 light,
                 glass,
+                no_sheen: false,
                 tint: if glass {
                     rgba(4, 34, 44, 94)
                 } else {
@@ -166,6 +170,25 @@ impl Theme {
                 indicator: rgba(159, 240, 230, 235),
             }
         }
+    }
+
+    /// The window preview flyout: always dark, tinted by the wallpaper, with no white sheen,
+    /// whatever the system theme is. Deep glass (about 82 % opaque) so thumbnails read clearly.
+    pub fn as_flyout(&self) -> Self {
+        let mut theme = Self::for_system(false, self.glass);
+        theme.no_sheen = true;
+        theme.tint = if self.glass {
+            // The wallpaper tint, held dark so the glass never turns milky.
+            rgba(
+                theme.tint.R.min(46),
+                theme.tint.G.min(40),
+                theme.tint.B.min(52),
+                209,
+            )
+        } else {
+            rgba(30, 24, 34, 255)
+        };
+        theme
     }
 
     /// Inside the frame around the icon a dragged app would join.
@@ -232,7 +255,11 @@ impl GlassSurface {
         let stops = sheen.ColorStops()?;
         let (sheen_alpha, rim_scale, backdrop_on) = with_material(|state| {
             let look = state.material.look(theme.tint.A);
-            (look.sheen_alpha, look.rim_scale, look.backdrop)
+            (
+                if theme.no_sheen { 0 } else { look.sheen_alpha },
+                look.rim_scale,
+                look.backdrop,
+            )
         });
         stops.Append(
             &c.CreateColorGradientStopWithOffsetAndColor(0.0, rgba(255, 255, 255, sheen_alpha))?,
