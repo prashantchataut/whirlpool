@@ -1,0 +1,16 @@
+[package]
+name = "qs-preview"
+description = "Renders the quick settings panel (apps/settings/src/qs_view.rs) to a PNG on any OS"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# Not a member of the root workspace: it is a developer tool and builds on Linux.
+[workspace]
+
+[dependencies]
+whirlpool-core = { path = "../../crates/whirlpool-core" }
+whirlpool-config = { path = "../../crates/whirlpool-config" }
+eframe = { version = "0.37", default-features = false, features = ["default_fonts", "glow", "x11"] }
+png = "0.18"
+jpeg-decoder = { version = "0.3", default-features = false }

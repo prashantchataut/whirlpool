@@ -25,6 +25,17 @@ re-compressed; nothing else was changed.
 | `dune-ripples.jpg` | Dune ripples | MART PRODUCTION | https://www.pexels.com/photo/8869381/ |
 | `dune-night.jpg` | Dune at night | Marjan Taghipour | https://www.pexels.com/photo/13620627/ |
 
+### 4K UHD additions (v4.3, 3840x2160, cropped to 16:9 and re-compressed at quality 80)
+
+| File | Title | Photographer | Source |
+| --- | --- | --- | --- |
+| `sakura-serenity.jpg` | Sakura Serenity (default; the website's dusk cherry tree, original project artwork, upscaled from 1280x720) | Whirlpool | n/a (MIT, this repository) |
+| `sakura-bloom.jpg` | Sakura Bloom | Kunio Hori | https://www.pexels.com/photo/18189541/ |
+| `fuji-blossom.jpg` | Fuji Blossom Reflection | Vinny Anugraha | https://www.pexels.com/photo/33368124/ |
+| `kyoto-torii.jpg` | Kyoto Torii Mist | Reinaldo Simoes | https://www.pexels.com/photo/30960011/ |
+| `nordic-aurora.jpg` | Nordic Aurora Peaks | Francesco Ungaro | https://www.pexels.com/photo/30173399/ |
+| `tokyo-rain.jpg` | Tokyo Lo-Fi Rain (a rainy window at night, photographed, not anime art) | dp singh Bhullar | https://www.pexels.com/photo/28993172/ |
+
 ## Site photographs (`site/src/assets/wall-*.jpg`)
 
 Pexels photographs under the same license, credited in the captions on the site.

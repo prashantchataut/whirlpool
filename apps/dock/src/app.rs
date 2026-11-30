@@ -2230,6 +2230,20 @@ impl App {
         }
     }
 
+    /// Asks one window of the open preview to close without focusing it, and
+    /// lays the remaining cards out again. The last card closes the preview.
+    fn close_preview_window(&mut self, hwnd: isize) -> Result<()> {
+        whirlpool_shell::launcher::close(&[hwnd]);
+        let keep = match &mut self.preview {
+            Some(view) => view.remove(&self.gfx, hwnd)?,
+            None => return Ok(()),
+        };
+        if !keep {
+            self.close_preview();
+        }
+        Ok(())
+    }
+
     fn close_preview(&mut self) {
         if self.preview_candidate.take().is_none() && self.preview.is_none() {
             return;
@@ -5474,19 +5488,40 @@ pub fn multi_window_view_press() {
 
 pub fn multi_window_view_release() {
     with_app_then("abrir ventana", |app| {
-        let selected = match &mut app.preview {
+        let picked = match &mut app.preview {
             Some(view) => view.release()?,
             None => None,
         };
-        if let Some(hwnd) = selected {
-            app.close_preview();
-            // Resolve against the current tracker snapshot: a closed window
-            // must never select a different entry by its former index.
-            if app.windows.iter().any(|window| window.hwnd == hwnd) {
-                return Ok(app.activating(vec![hwnd]));
+        match picked {
+            Some(multi_window_view::Pick::Close(hwnd)) => {
+                app.close_preview_window(hwnd)?;
+                Ok(None)
             }
+            Some(multi_window_view::Pick::Activate(hwnd)) => {
+                app.close_preview();
+                // Resolve against the current tracker snapshot: a closed window
+                // must never select a different entry by its former index.
+                if app.windows.iter().any(|window| window.hwnd == hwnd) {
+                    return Ok(app.activating(vec![hwnd]));
+                }
+                Ok(None)
+            }
+            None => Ok(None),
         }
-        Ok(None)
+    });
+}
+
+/// Middle click on a preview card closes that window, like its `×`.
+pub fn multi_window_view_middle() {
+    with_app("cerrar ventana", |app| {
+        let target = match &app.preview {
+            Some(view) => view.middle_click()?,
+            None => None,
+        };
+        if let Some(hwnd) = target {
+            app.close_preview_window(hwnd)?;
+        }
+        Ok(())
     });
 }
 

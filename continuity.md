@@ -325,3 +325,31 @@ No native code was written and **no v4.3 tag or release was published**. A "v4.3
 Suggested loop (matches Session 8): push a branch, run `captures.yml` / `dpi.yml` on the Windows runner, read the artifacts, iterate. Tag only when the captures show the behavior.
 
 Security: a personal access token was pasted into chat again. Revoke it and use a fine-grained token with only this repo.
+
+## v4.3 port: what was audited, what changed, what is still open (2026-11-30)
+
+### Audit (Step 0)
+
+- Last merged PR: **#18 "Site: web workspace simulation and showcase redesign"**. Zero `.rs` files; it changed `site/**` and `docs/previews/**` only. The earlier audit commit `fd5b55c` already documents this.
+- Why the `.exe` looked old: `release.yml` builds `cargo build --release -p whirlpool` (`apps/dock`, which embeds `apps/settings`). `site/` is a separate Vite project deployed by `pages.yml`. `v4.2.0-rc11` was a correct build of an unchanged Rust tree. Nothing was stale; nothing new had been written natively.
+- The site is a React *simulation* of a taskbar shell. The product is a Direct2D/DirectComposition dock + menu bar with an egui Settings window. Different architecture, so "1:1" means re-implementing each behavior in Rust, not copying CSS.
+- Wallpapers: the native app never had CSS gradients. It has 14 real 2560x1440 Pexels photos plus 11 *procedural* generators in `whirlpool-core/src/wallpaper.rs` (the gradient-like content). The site's "4K" pictures were 1280x720 and its "Frosted Zen" was a CSS gradient. The site was left untouched.
+
+### Discrepancy table and status in this PR
+
+| Area | Website | Native before | Native in this PR |
+| --- | --- | --- | --- |
+| Charging effect | Glow Edge default, Aurora | Surge default, Halo, Edge, Tide, Bloom, Aurora | **Done.** `ChargingStyle::Edge` (= Glow Edge) is the default and the fallback; `Surge` and `Halo` removed (their renderers too); old configs with `surge`/`halo` read as Glow Edge (unit-tested); Settings list is Glow Edge, Aurora, Tide, Bloom. |
+| Taskbar/dock preview `×` | top-right `×`, middle-click, no focus change, reflow | no close control | **Done in code, needs Windows verification.** Title strip with `×` per card (thumbnail moved below because DWM thumbnails draw over composition visuals), left-click `×` and middle-click post `WM_CLOSE` via `launcher::close`, never activate, remaining cards re-laid out; last card closes the popup. Layout/hit tests added. |
+| 4K wallpapers | 8 themes | 14 photos at 2560x1440 | **Partly done.** 5 real Pexels photographs at **3840x2160** added (Sakura Serenity, Fuji Blossom Reflection, Kyoto Torii Mist, Nordic Aurora Peaks, Tokyo Lo-Fi Rain), bundled in the exe (offline), each card shows a real thumbnail, a `4K UHD` pill and `3840 x 2160`. Licenses in `ASSETS_LICENSES.md`. |
+| Island Wi-Fi/Bluetooth notifications, volume/brightness morph | yes | HUD windows, no SSID/device events | **Not done.** Needs WLAN and Bluetooth event sources plus island layouts in `apps/dock/src/app.rs`. |
+| Quick settings split pills, inline Wi-Fi/Bluetooth pickers | yes | toggle only | **Not done.** Needs WLAN scan/connect and paired-device APIs in `apps/settings/src/quick.rs`. |
+| Settings window redesign with live preview card | yes | Dock/MenuBar/Clock/Personalize/Windows/System/About | **Not done.** |
+| Live (animated) wallpapers | canvas layers | stills only (Windows wallpaper API takes stills) | **Not done.** Would need a WorkerW-hosted renderer. |
+| Shinkai / Ghibli artwork | generated art | n/a | **Not bundled.** Copyrighted; no 4K original art available. `Tokyo Lo-Fi Rain` is a photograph, not anime art. |
+| Palette tint of island / Settings | partial | quick settings only | **Not done.** |
+
+### Verification honestly stated
+
+- Linux sandbox: no Windows, so the native UI cannot be launched here and **no screenshots of the native app exist yet**. The repo's Windows-runner workflows (`captures.yml`, `ci.yml`) are the way to produce them; the `screenshots/` entries must come from those artifacts.
+- No `v4.3` release was published from this PR (see the PR description).

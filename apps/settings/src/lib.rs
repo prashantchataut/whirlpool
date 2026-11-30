@@ -17,6 +17,7 @@ mod overview;
 mod palette;
 pub mod photos;
 mod preview;
+mod qs_view;
 mod quick;
 pub mod rotate;
 mod studio;

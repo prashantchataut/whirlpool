@@ -34,9 +34,11 @@ use windows::{
         Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM},
         System::{LibraryLoader::GetModuleHandleW, WinRT::Composition::ICompositorDesktopInterop},
         UI::WindowsAndMessaging::{
-            CreateWindowExW, DefWindowProcW, DestroyWindow, RegisterClassW, SW_SHOWNOACTIVATE,
-            ShowWindow, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP,
-            WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
+            CreateWindowExW, DefWindowProcW, DestroyWindow, HWND_TOPMOST, RegisterClassW,
+            SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW,
+            SetWindowPos, ShowWindow, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+            WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
+            WS_POPUP,
         },
     },
     core::{HSTRING, Interface, h, w},
@@ -74,9 +76,6 @@ impl Charge {
     fn build(gfx: &Gfx, percent: u8, style: ChargingStyle) -> Result<Self> {
         let monitor = whirlpool_shell::system::primary_monitor().context("sin monitor")?;
         let scale = monitor.scale.max(1.0);
-        let centre_x = (monitor.work_left + monitor.work_right) / 2;
-        let medal_px = (112.0 * scale).round() as u32;
-        let ring_px = (medal_px as f32 * 2.3).round() as u32;
         let (rect, total) = match style {
             ChargingStyle::Edge => (monitor.screen, 3.6),
             ChargingStyle::Tide => (
@@ -100,32 +99,6 @@ impl Charge {
                 },
                 4.4,
             ),
-            ChargingStyle::Halo => {
-                let (width, height) = ((220.0 * scale) as i32, (96.0 * scale) as i32);
-                let top = monitor.work_top + (4.0 * scale) as i32;
-                (
-                    RECT {
-                        left: centre_x - width / 2,
-                        top,
-                        right: centre_x + width / 2,
-                        bottom: top + height,
-                    },
-                    3.4,
-                )
-            }
-            ChargingStyle::Surge => {
-                let side = (medal_px as f32 * 2.5).round() as i32;
-                let centre_y = monitor.work_top + (medal_px as f32 * 0.5 + 24.0 * scale) as i32;
-                (
-                    RECT {
-                        left: centre_x - side / 2,
-                        top: centre_y - side / 2,
-                        right: centre_x + side / 2,
-                        bottom: centre_y + side / 2,
-                    },
-                    3.6,
-                )
-            }
         };
         let (width, height) = (
             (rect.right - rect.left) as f32,
@@ -141,8 +114,6 @@ impl Charge {
                     .CreateDesktopWindowTarget(hwnd, true)?
             };
             let root = match style {
-                ChargingStyle::Surge => choreograph(gfx, width, medal_px, ring_px, percent, scale)?,
-                ChargingStyle::Halo => capsule_scene(gfx, width, height, percent, scale)?,
                 ChargingStyle::Edge => edge_scene(gfx, width, height, percent, scale)?,
                 ChargingStyle::Tide => tide_scene(gfx, width, height, percent, scale)?,
                 ChargingStyle::Bloom => bloom_scene(gfx, width, height, percent, scale)?,
@@ -161,9 +132,22 @@ impl Charge {
                 return Err(error);
             }
         };
-        // SAFETY: Our own window; shown without taking the focus.
+        // SAFETY: Our own window; shown without taking the focus. Topmost is asserted again
+        // after showing: a full-screen window that became topmost later would otherwise sit
+        // above this one, and the volume HUD and charging scene must stay visible over a
+        // full-screen browser, video or game (borderless; an exclusive-mode game owns the
+        // display and no window can be drawn over it).
         unsafe {
             let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+            let _ = SetWindowPos(
+                hwnd,
+                Some(HWND_TOPMOST),
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+            );
         }
         Ok(Self {
             hwnd,

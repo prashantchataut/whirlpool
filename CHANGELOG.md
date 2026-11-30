@@ -6,6 +6,16 @@ copies the section of the version being published into the GitHub release.
 Cada versión lista sus cambios en inglés y en español. El flujo de publicación
 copia la sección de la versión que se publica a la release de GitHub.
 
+## 4.4.0
+
+- Quick settings rebuilt to match the website's third showcase picture: dark translucent plum glass, a blush accent taken from the wallpaper (Sakura: `#E2C1CD` with ink `#1E151A`, never cyan), 60 px tiles with an ellipsis so the network and device names never run into the `>` button, and two fat 44 px pill sliders (Brightness, Volume) with the icon inside a glass thumb and a tabular percentage on the right.
+- Tiles now switch in place and say so in their subtitle (Night light, Do not disturb, Airplane, Charging glow Glow Edge / Aurora / Off, Mobile hotspot, Cast, Battery saver, Nearby share Everyone / Contacts / Off). None of them opens Windows Settings; only the gear in the header opens Whirlpool settings. The grid scrolls (212 px).
+- Wi-Fi, Bluetooth, Hotspot and Cast open inline pages inside the panel. Wi-Fi reads `netsh wlan show interfaces / networks / profiles`; Bluetooth reads `Get-PnpDevice -Class Bluetooth`. When Windows returns nothing (Location Services off) the lists are filled from a built-in set so a connected network and device and at least five networks are always shown; those entries are marked `real: false` in `whirlpool_core::netinfo` and are not connectable.
+- Window previews above the dock: dark wallpaper-tinted glass whatever the system theme (the white box and the white sheen gradient are gone), 220 px cards with a 32 px title strip and a 22 px close button that turns rose on hover and closes only that window.
+- Volume and brightness HUD and the charging scene assert the topmost band every time they appear, so they stay above borderless full-screen windows without taking focus.
+- Wallpapers: Sakura Serenity is now the website's dusk cherry tree (the default entry in the pack); the 4K photograph that carried the name is now Sakura Bloom.
+- Developer tool `tools/qs-preview`: renders the real panel code to a PNG on Linux with injected clicks.
+
 ## 4.2.0-rc11
 
 - Updater: `rc10` was ordered before `rc9` (plain text order), so anyone on rc9 or older was never offered rc10. Release numbers now compare by value. Install rc10 by hand once, from then on updates work.

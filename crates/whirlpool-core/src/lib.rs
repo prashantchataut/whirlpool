@@ -21,6 +21,7 @@ pub mod lrc;
 pub mod magnify;
 pub mod material;
 pub mod mediakeys;
+pub mod netinfo;
 pub mod notify;
 pub mod overlay;
 pub mod overview;

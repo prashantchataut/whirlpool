@@ -1,4 +1,4 @@
-//! The wallpaper pack: fourteen photographs from Pexels (Pexels License, free
+//! The wallpaper pack: nineteen photographs from Pexels (five of them 3840 x 2160) (Pexels License, free
 //! to use and modify, no attribution required; credited anyway). They are
 //! stored in the program so choosing one never needs a download.
 //! Sources and licenses are listed in `ASSETS_LICENSES.md`.
@@ -12,6 +12,17 @@ pub struct Photo {
     /// The photo's page on Pexels.
     pub pexels_id: u32,
     pub jpeg: &'static [u8],
+    /// Pixel size of the bundled file.
+    pub width: u16,
+    pub height: u16,
+}
+
+impl Photo {
+    /// True for the 3840 x 2160 pictures.
+    #[must_use]
+    pub fn is_4k(&self) -> bool {
+        self.width >= 3840
+    }
 }
 
 macro_rules! photo {
@@ -22,11 +33,57 @@ macro_rules! photo {
             author: $author,
             pexels_id: $pexels,
             jpeg: include_bytes!(concat!("../../../assets/wallpapers/", $id, ".jpg")),
+            width: 2560,
+            height: 1440,
+        }
+    };
+}
+
+/// A 3840 x 2160 photograph (4K UHD).
+macro_rules! photo4k {
+    ($id:literal, $title:literal, $author:literal, $pexels:literal) => {
+        Photo {
+            id: $id,
+            title: $title,
+            author: $author,
+            pexels_id: $pexels,
+            jpeg: include_bytes!(concat!("../../../assets/wallpapers/", $id, ".jpg")),
+            width: 3840,
+            height: 2160,
         }
     };
 }
 
 pub static PHOTOS: &[Photo] = &[
+    // The website's Sakura Serenity (a cherry tree at dusk): the default, and the picture the
+    // quick settings, island and dock tint themselves from on a fresh install. Original artwork
+    // made for this project (pexels_id 0 means "not from Pexels"), upscaled from 1280 x 720.
+    photo!("sakura-serenity", "Sakura Serenity", "Whirlpool", 0),
+    photo4k!("sakura-bloom", "Sakura Bloom", "Kunio Hori", 18189541),
+    photo4k!(
+        "fuji-blossom",
+        "Fuji Blossom Reflection",
+        "Vinny Anugraha",
+        33368124
+    ),
+    photo4k!(
+        "kyoto-torii",
+        "Kyoto Torii Mist",
+        "Reinaldo Simoes",
+        30960011
+    ),
+    photo4k!(
+        "nordic-aurora",
+        "Nordic Aurora Peaks",
+        "Francesco Ungaro",
+        30173399
+    ),
+    photo4k!(
+        "tokyo-rain",
+        "Tokyo Lo-Fi Rain",
+        "dp singh Bhullar",
+        28993172
+    ),
     photo!(
         "misty-forest",
         "Misty forest",
