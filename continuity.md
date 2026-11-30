@@ -13,6 +13,69 @@ A standalone dock and menu bar for Windows 10/11. Two native Rust executables, n
 - `crates/whirlpool-config`: settings schema and persistence (`%APPDATA%\Whirlpool\config.json`)
 - `site/`: the website (Vite + React + Tailwind), deployed to GitHub Pages
 
+## Session 16: forensic audit, website showcase vs native app (branch `audit/v4.3-forensic`, docs only)
+
+Requested: port the website's UI into the real app, replace "CSS-gradient" wallpapers with real 4K, ship `v4.3`. This session
+did the audit (every row below was checked against the source at `fd5b55c`). **No Rust changed, no version bumped, no
+release published**, because this environment has no Rust toolchain, no Windows and no way to run `whirlpool.exe`
+(Rules 3 and 4 of `AGENTS.md`). The list under "Work for v4.3" is the ranked plan for a session that can compile and capture.
+This file is the repository's `continuity.md` (the `CONTINUITY.md` of the brief; a second file differing only by case would
+collide on Windows and macOS checkouts). The website's own log is `site/CONTINUITY.md`.
+
+### What the last merged PR changed
+
+PR #18 `Site: web workspace simulation and showcase redesign` (and the direct commits after it up to `fd5b55c`) touched
+`site/**`, `site/screenshots/**`, `CHANGELOG.md`, docs. It touched **no** file under `apps/` or `crates/`. The Rust program
+is therefore the rc10 program plus the rc11 version string.
+
+### Why the released `.exe` shows the old UI (not a stale cache)
+
+| Fact | Evidence |
+| --- | --- |
+| `.exe` is built from Rust only | `release.yml`: `cargo build --release --target ... -p whirlpool`; `installer/whirlpool.iss` wraps that one binary. Nothing under `site/` is an input. |
+| The website is a separate pipeline | `pages.yml` builds `site/` (Vite + React) to GitHub Pages. It does not touch the release. |
+| Version comes from the tag | `release.yml` rewrites `Cargo.toml` `version` at build time; `Cargo.toml` stays `4.2.0` on `main`. A bump needs a tag, not a manifest edit alone. |
+| rc11 contained no UI change | Session 15 note above: the island, wallpapers and quick-settings work lived in `site/src/os/`. |
+| No cached build is involved | CI uses a clean `windows-latest` checkout (`Swatinem/rust-cache` caches dependencies). |
+
+### Website showcase vs the real app
+
+| Area | Website (`site/src/os/`, a browser simulation) | Native app (Rust) at `fd5b55c` | Gap |
+| --- | --- | --- | --- |
+| Wallpapers | 5 wallpapers: pictures + gradients, 3 canvas live layers (`Live.tsx`) | **14 real Pexels photographs, 2560x1440 JPEG, embedded in the exe** (`assets/wallpapers/`, `ASSETS_LICENSES.md`) plus procedural wallpapers (`crates/whirlpool-core/src/wallpaper.rs`) | The gradient-wallpaper problem is in the *website* simulation, not the native vault. Native has no Sakura / Shinkai / Ghibli / Kyoto / Fuji themes, no live (animated) wallpaper layer, nothing at 3840x2160. |
+| Wallpaper thumbnails | `<img>` cards | Settings Photos view renders the images (`apps/settings/src/photos.rs`) | No "4K UHD" / "LIVE" pills or resolution tags; the largest asset is 2560x1440. |
+| Palette tinting | Palette cache; tints quick settings, island, settings | `quick.rs` `with_wallpaper(profile, dark, palette)` tints quick settings; the Settings window is not wallpaper-tinted | Island accents, taskbar flyout and Settings do not follow the wallpaper. |
+| Charging animation | Glow Edge (default) and Aurora | `ChargingStyle` has **Halo, Edge, Tide, Bloom, Aurora, Surge**; **Surge is the default** (`crates/whirlpool-config/src/lib.rs:542,1011`, `apps/dock/src/charge.rs`, `apps/settings/i18n/en.json`) | Surge still ships and is the default; "Glow Edge" is called `Edge` and is not the default. Removing a variant needs a config migration (unknown values already read as the default, test at `lib.rs:1216`). |
+| Wi-Fi / Bluetooth island notice | Island springs open with SSID / device + battery ring | `apps/dock/src/hud.rs` + `bluetooth.rs`: a DirectComposition **pill** on Wi-Fi / Bluetooth flips (session 9) | The pill shows the event, not SSID, device name or a battery ring; it is not the island. |
+| Volume / brightness HUD | Island morphs into a level bar | Volume HUD works; brightness HUD is drawn but has **no event source** (sessions 9 and 10) | Brightness never triggers. |
+| Expanded island | Media with waveform + drop shelf | Island with media and usage (`menubar/`, `player_draw.rs`); `drop.rs` exists | No live waveform (spectrum needs a loopback tap, session 13 "Not done"). |
+| Quick settings Wi-Fi / Bluetooth | Pill: left toggles, chevron opens an inline picker | `quick.rs` `TileKind::Wifi / Bluetooth`: tiles **toggle the radio** through the Windows radio API | No chevron, no inline network list, no inline device switcher. |
+| Quick settings glass | `backdrop-filter: blur(44px) saturate(190%)` | Real frosted backdrop (`whirlpool_core::glass::frost`, `GlassPanel`, session 7) | Native blurs the real screen already; strength and saturation are not tuned to the website values. |
+| Settings window | Mica-style sidebar, live preview card on top, 52 px rows | egui window (`apps/settings/src/app.rs`, `ui.rs`, `design.rs`); sidebar labels vanish at 1024 px (open since session 9); no live desktop preview card | Different information architecture and sections; no "System & About" version badge in the website's layout. |
+| Taskbar previews | Multi-instance cards with a top-right `x` | `thumbnails.rs` + `multi_window_view.rs`: DWM thumbnails per window | No close button and no middle-click close. |
+| Version | n/a | `Cargo.toml` `4.2.0`, tag `v4.2.0-rc11` (pre-release) | `releases/latest` still resolves to the stable `v4.1.0` because every 4.2 build is a pre-release. |
+
+### Wallpaper sourcing (what is and is not possible)
+
+- 4kwallpapers.com answers CI runners and this sandbox with HTTP 403 and licenses pictures for personal desktop use only (session 13). Not usable for redistribution in an `.exe`.
+- Makoto Shinkai and Studio Ghibli frames are copyrighted film art; they cannot be bundled in an MIT-licensed release. "Inspired by" artwork has to be original (painted or generated, and licensed to the project).
+- Pexels and Unsplash photographs are redistributable. Eight 3840x2160 files re-encoded as JPEG or WebP would grow the exe by roughly 20 to 30 MB. **Decide: embed, or opt-in download with a checksum.** The repo avoids network traffic by default (`AGENTS.md` rule 5 and the privacy notes).
+- A live wallpaper in the native app needs a new renderer: the wallpaper is applied with the Windows desktop API (`whirlpool-shell`), which has no animation. Option: a `WorkerW`-parented DirectComposition window drawing petals or stars, stopped on battery saver and full-screen.
+
+### Work for v4.3 (ranked; each is Rust, compiled and captured on `windows-latest`)
+
+1. Charging: remove `Surge`, make `Edge` ("Glow Edge") the default, migrate stored `Surge` to `Edge`, delete the strings and the `charge.rs` branch; tests in `whirlpool-config`.
+2. Taskbar previews: close button + middle-click in `multi_window_view.rs` (post `WM_CLOSE` to that `HWND`, relayout the remaining cards); capture scenario in `scripts/drive.ps1`.
+3. Quick settings: chevron on the Wi-Fi and Bluetooth tiles; inline list from WinRT `WiFiAdapter` / `Radio` + `DeviceInformation`; connect / disconnect; fire the island notice.
+4. Island notices for Wi-Fi and Bluetooth with SSID, device name and battery ring (extend `hud.rs`); brightness event source.
+5. Wallpapers: new 3840x2160 licensed assets, "4K UHD" / "LIVE" pills and resolution tags in `photos.rs`, theme entries; live layer behind a setting.
+6. Settings: tinted sidebar, live preview card, 52 px rows, About badge with the version.
+7. Only then: bump to `4.3.0`, tag `v4.3`, let `release.yml` build; capture the five scenes with `scripts/drive.ps1` on a runner (the only valid screenshots of the real app).
+
+### Not done this session, stated plainly
+
+Everything in "Work for v4.3". No screenshots of the real app exist for this session: `site/screenshots/` is the browser simulation and `docs/captures/` holds the real runner captures of earlier builds. No release, no tag, no `.exe`. Git identity: `prashantchataut` / `prashantchataut@users.noreply.github.com`, no trailers. A personal access token was pasted into the chat again: revoke it at https://github.com/settings/tokens.
+
 ## Session 15 (main, pre-release 4.2.0-rc11)
 
 The directive for this session described a desktop app with CSS springs. The Windows program is native Rust and cannot be compiled in the sandbox (no Windows target, Rule 3), so the Dynamic Island, wallpapers, quick settings and Settings work was done in the web workspace in `site/` and nothing native was touched. The `.exe` in the release is the CI build of the Rust code at the tag; this session changed no Rust. Details are in `site/CONTINUITY.md`.
