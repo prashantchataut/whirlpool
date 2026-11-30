@@ -650,7 +650,11 @@ fn build_scene(
             (g.cy() - label.height / 2.0).round(),
             0.0,
         ))?;
-        text.SetBrush(&label.brush.cast::<windows::UI::Composition::CompositionBrush>()?)?;
+        text.SetBrush(
+            &label
+                .brush
+                .cast::<windows::UI::Composition::CompositionBrush>()?,
+        )?;
         group.Children()?.InsertAtTop(&text)?;
     }
 
@@ -698,12 +702,7 @@ impl Hud {
     }
 
     /// Like `show`, with a short text (network or device name) next to the icon.
-    pub fn show_labeled(
-        gfx: &Gfx,
-        kind: Kind,
-        label: Option<&str>,
-        animate: bool,
-    ) -> Option<Self> {
+    pub fn show_labeled(gfx: &Gfx, kind: Kind, label: Option<&str>, animate: bool) -> Option<Self> {
         match Self::build(gfx, kind, label, animate) {
             Ok(hud) => Some(hud),
             Err(error) => {
@@ -740,7 +739,9 @@ impl Hud {
         let monitor = whirlpool_shell::system::primary_monitor().context("no monitor")?;
         let scale = monitor.scale.max(1.0);
         let text = match label.filter(|text| !text.is_empty() && kind.fraction().is_none()) {
-            Some(text) => Some(gfx.text_brush_fitted(text, scale, 13.0, true, Ink::Light, 220.0 * scale)?),
+            Some(text) => {
+                Some(gfx.text_brush_fitted(text, scale, 13.0, true, Ink::Light, 220.0 * scale)?)
+            }
             None => None,
         };
         let mut g = Geometry::new(kind, scale);
@@ -764,7 +765,15 @@ impl Hud {
                     .cast::<ICompositorDesktopInterop>()?
                     .CreateDesktopWindowTarget(hwnd, true)?
             };
-            target.SetRoot(&build_scene(gfx, kind, g, 0.0, true, animate, text.as_ref())?)?;
+            target.SetRoot(&build_scene(
+                gfx,
+                kind,
+                g,
+                0.0,
+                true,
+                animate,
+                text.as_ref(),
+            )?)?;
             Ok(target)
         };
         let target = match built() {

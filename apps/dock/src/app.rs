@@ -3089,7 +3089,9 @@ impl App {
                     label.as_deref(),
                 );
             }
-            (Network::Wifi { .. }, Network::Wifi { bars, .. }) if ssid.is_some() && ssid != ssid_before => {
+            (Network::Wifi { .. }, Network::Wifi { bars, .. })
+                if ssid.is_some() && ssid != ssid_before =>
+            {
                 let label = ssid.map(|name| format!("Connected to {name}"));
                 self.show_hud_labeled(
                     hud::Kind::Wifi {
@@ -3150,7 +3152,10 @@ impl App {
                 return;
             }
             7 => {
-                self.show_hud_labeled(hud::Kind::Bluetooth { on: true }, Some("AirPods Pro connected"));
+                self.show_hud_labeled(
+                    hud::Kind::Bluetooth { on: true },
+                    Some("AirPods Pro connected"),
+                );
                 return;
             }
             _ => return,
