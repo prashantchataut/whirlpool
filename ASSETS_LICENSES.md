@@ -4,12 +4,18 @@ Every image, font and icon that ships with Whirlpool or its site, and the terms 
 
 ## Wallpaper pack (`assets/wallpapers/`, embedded in `whirlpool.exe`, shown on the site)
 
-Fourteen photographs from [Pexels](https://www.pexels.com), used under the [Pexels License](https://www.pexels.com/license/)
+Twenty photographs from [Pexels](https://www.pexels.com), used under the [Pexels License](https://www.pexels.com/license/)
 (free to use and modify, no attribution required; credited here anyway). Files were resized to 2560x1440 and
 re-compressed; nothing else was changed.
 
 | File | Title | Photographer | Source |
 | --- | --- | --- | --- |
+| `sakura-serenity.jpg` | Sakura Serenity (3840x2160) | Kunio Hori | https://www.pexels.com/photo/17984388/ |
+| `fuji-blossom-dawn.jpg` | Fuji Blossom Dawn (3840x2160) | Vinny Anugraha | https://www.pexels.com/photo/33368124/ |
+| `torii-mist.jpg` | Torii Mist (3840x2160) | Iban Lopez Luna | https://www.pexels.com/photo/37194588/ |
+| `summer-meadow.jpg` | Summer Meadow (3840x2160) | Anastasia Sidorova | https://www.pexels.com/photo/24736919/ |
+| `twilight-peaks.jpg` | Twilight Peaks (3840x2160) | Syed Qaarif Andrabi | https://www.pexels.com/photo/16268672/ |
+| `rain-window.jpg` | Rain Window (3840x2160) | dp singh Bhullar | https://www.pexels.com/photo/28993172/ |
 | `misty-forest.jpg` | Misty forest | Soubhagya Maharana | https://www.pexels.com/photo/18359798/ |
 | `misty-peaks.jpg` | Misty peaks | Luca Cavallin | https://www.pexels.com/photo/39360611/ |
 | `valley-fog.jpg` | Valley fog | Quang Nguyen Vinh | https://www.pexels.com/photo/14024556/ |

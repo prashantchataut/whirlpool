@@ -1,4 +1,4 @@
-//! The wallpaper pack: fourteen photographs from Pexels (Pexels License, free
+//! The wallpaper pack: twenty photographs from Pexels (Pexels License, free
 //! to use and modify, no attribution required; credited anyway). They are
 //! stored in the program so choosing one never needs a download.
 //! Sources and licenses are listed in `ASSETS_LICENSES.md`.
@@ -27,6 +27,28 @@ macro_rules! photo {
 }
 
 pub static PHOTOS: &[Photo] = &[
+    // The 4.3 set, 3840x2160.
+    photo!("sakura-serenity", "Sakura Serenity", "Kunio Hori", 17984388),
+    photo!(
+        "fuji-blossom-dawn",
+        "Fuji Blossom Dawn",
+        "Vinny Anugraha",
+        33368124
+    ),
+    photo!("torii-mist", "Torii Mist", "Iban Lopez Luna", 37194588),
+    photo!(
+        "summer-meadow",
+        "Summer Meadow",
+        "Anastasia Sidorova",
+        24736919
+    ),
+    photo!(
+        "twilight-peaks",
+        "Twilight Peaks",
+        "Syed Qaarif Andrabi",
+        16268672
+    ),
+    photo!("rain-window", "Rain Window", "dp singh Bhullar", 28993172),
     photo!(
         "misty-forest",
         "Misty forest",
@@ -65,7 +87,7 @@ pub fn find(id: &str) -> Option<&'static Photo> {
 
 /// Decodes a JPEG at roughly `width` pixels across. The decoder skips whole
 /// blocks of the picture when it is asked for a smaller one, so the grid of
-/// previews costs far less than decoding fourteen 1440p photographs.
+/// previews costs far less than decoding twenty photographs.
 #[must_use]
 pub fn thumbnail(jpeg: &[u8], width: u16) -> Option<ColorImage> {
     let mut decoder = jpeg_decoder::Decoder::new(jpeg);
