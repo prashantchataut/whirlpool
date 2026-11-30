@@ -522,24 +522,25 @@ impl BarTint {
 }
 
 /// The animation that plays when the charger is plugged in.
+///
+/// v4.3 matches the website: Glow Edge is the default and Aurora its sibling.
+/// `Surge` and `Halo` are gone; a config that still says `surge`, `halo` or any
+/// value this build does not know reads as Glow Edge.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ChargingStyle {
-    /// A small glass capsule under the menu bar. Quiet.
-    Halo,
-    /// The edges of the screen glow like liquid glass: green when the
-    /// battery is healthy, yellow in the middle, orange when it is low.
-    Edge,
     /// A thin line of light sweeps along the top edge up to the battery level.
     Tide,
     /// A soft glow rises from the bottom of the screen, behind the dock.
     Bloom,
     /// Slow ribbons of colour drift across the top of the screen.
     Aurora,
-    /// Rings of water spread from the medallion. The default. Also what an unknown value reads as.
+    /// Glow Edge: the edges of the screen glow like liquid glass, green when
+    /// the battery is healthy, yellow in the middle, orange when it is low.
+    /// The default. Also what an unknown or retired value reads as.
     #[default]
     #[serde(other)]
-    Surge,
+    Edge,
 }
 
 /// Bounds of `Config::menu_bar_opacity`.
@@ -1008,7 +1009,7 @@ impl Default for Config {
             menu_bar_inset: 24,
             menu_bar_gap: 8,
             menu_bar_radius: 14,
-            charging_style: ChargingStyle::Surge,
+            charging_style: ChargingStyle::Edge,
             menu_bar_position: BarPosition::Top,
             menu_bar_align: BarAlign::Center,
             menu_bar_width: 100,
@@ -1213,7 +1214,16 @@ mod tests {
         let odd: Config =
             serde_json::from_str(r#"{"menuBarTint":"plaid","chargingStyle":"future"}"#).unwrap();
         assert_eq!(odd.menu_bar_tint, BarTint::Ocean);
-        assert_eq!(odd.charging_style, ChargingStyle::Surge);
+        assert_eq!(odd.charging_style, ChargingStyle::Edge);
+        // The retired styles migrate to Glow Edge instead of failing to load.
+        for retired in ["surge", "halo"] {
+            let old: Config =
+                serde_json::from_str(&format!(r#"{{"chargingStyle":"{retired}"}}"#)).unwrap();
+            assert_eq!(old.charging_style, ChargingStyle::Edge, "{retired}");
+        }
+        let aurora: Config = serde_json::from_str(r#"{"chargingStyle":"aurora"}"#).unwrap();
+        assert_eq!(aurora.charging_style, ChargingStyle::Aurora);
+        assert_eq!(Config::default().charging_style, ChargingStyle::Edge);
         // The old key no longer switches the crab on.
         let old: Config = serde_json::from_str(r#"{"mascot":true}"#).unwrap();
         assert!(!old.mascot);

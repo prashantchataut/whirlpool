@@ -74,9 +74,6 @@ impl Charge {
     fn build(gfx: &Gfx, percent: u8, style: ChargingStyle) -> Result<Self> {
         let monitor = whirlpool_shell::system::primary_monitor().context("sin monitor")?;
         let scale = monitor.scale.max(1.0);
-        let centre_x = (monitor.work_left + monitor.work_right) / 2;
-        let medal_px = (112.0 * scale).round() as u32;
-        let ring_px = (medal_px as f32 * 2.3).round() as u32;
         let (rect, total) = match style {
             ChargingStyle::Edge => (monitor.screen, 3.6),
             ChargingStyle::Tide => (
@@ -100,32 +97,6 @@ impl Charge {
                 },
                 4.4,
             ),
-            ChargingStyle::Halo => {
-                let (width, height) = ((220.0 * scale) as i32, (96.0 * scale) as i32);
-                let top = monitor.work_top + (4.0 * scale) as i32;
-                (
-                    RECT {
-                        left: centre_x - width / 2,
-                        top,
-                        right: centre_x + width / 2,
-                        bottom: top + height,
-                    },
-                    3.4,
-                )
-            }
-            ChargingStyle::Surge => {
-                let side = (medal_px as f32 * 2.5).round() as i32;
-                let centre_y = monitor.work_top + (medal_px as f32 * 0.5 + 24.0 * scale) as i32;
-                (
-                    RECT {
-                        left: centre_x - side / 2,
-                        top: centre_y - side / 2,
-                        right: centre_x + side / 2,
-                        bottom: centre_y + side / 2,
-                    },
-                    3.6,
-                )
-            }
         };
         let (width, height) = (
             (rect.right - rect.left) as f32,
@@ -141,8 +112,6 @@ impl Charge {
                     .CreateDesktopWindowTarget(hwnd, true)?
             };
             let root = match style {
-                ChargingStyle::Surge => choreograph(gfx, width, medal_px, ring_px, percent, scale)?,
-                ChargingStyle::Halo => capsule_scene(gfx, width, height, percent, scale)?,
                 ChargingStyle::Edge => edge_scene(gfx, width, height, percent, scale)?,
                 ChargingStyle::Tide => tide_scene(gfx, width, height, percent, scale)?,
                 ChargingStyle::Bloom => bloom_scene(gfx, width, height, percent, scale)?,

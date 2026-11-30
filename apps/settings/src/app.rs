@@ -1636,12 +1636,10 @@ impl Settings {
                             "charging-style",
                             &mut config.charging_style,
                             &[
-                                (ChargingStyle::Surge, t.get("chargeSurge")),
-                                (ChargingStyle::Halo, t.get("chargeHalo")),
                                 (ChargingStyle::Edge, t.get("chargeEdge")),
+                                (ChargingStyle::Aurora, t.get("chargeAurora")),
                                 (ChargingStyle::Tide, t.get("chargeTide")),
                                 (ChargingStyle::Bloom, t.get("chargeBloom")),
-                                (ChargingStyle::Aurora, t.get("chargeAurora")),
                             ],
                         );
                     },
@@ -1766,6 +1764,26 @@ impl Settings {
                                 egui::Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
                                 egui::Color32::WHITE,
                             );
+                            if let Some(photo) = photos::find(id) {
+                                let label = if photo.is_4k() { "4K UHD" } else { "QHD" };
+                                let galley = ui.painter().layout_no_wrap(
+                                    label.to_owned(),
+                                    egui::FontId::proportional(10.5),
+                                    egui::Color32::WHITE,
+                                );
+                                let pad = vec2(7.0, 3.0);
+                                let pill = egui::Rect::from_min_size(
+                                    rect.min + vec2(8.0, 8.0),
+                                    galley.size() + pad * 2.0,
+                                );
+                                ui.painter().rect_filled(
+                                    pill,
+                                    egui::CornerRadius::same(9),
+                                    egui::Color32::from_black_alpha(150),
+                                );
+                                ui.painter()
+                                    .galley(pill.min + pad, galley, egui::Color32::WHITE);
+                            }
                             if selected || response.hovered() {
                                 ui.painter().rect_stroke(
                                     rect,
@@ -1777,8 +1795,18 @@ impl Settings {
                                     egui::StrokeKind::Inside,
                                 );
                             }
-                            let (name, author) = photos::find(id)
-                                .map_or((*id, ""), |photo| (photo.title, photo.author));
+                            let (name, author) = photos::find(id).map_or(
+                                ((*id).to_owned(), String::new()),
+                                |photo| {
+                                    (
+                                        photo.title.to_owned(),
+                                        format!(
+                                            "{} · {} × {}",
+                                            photo.author, photo.width, photo.height
+                                        ),
+                                    )
+                                },
+                            );
                             ui.label(RichText::new(name).size(12.5));
                             ui.label(RichText::new(author).size(11.0).weak());
                             if response.clicked() && busy.is_none() {
