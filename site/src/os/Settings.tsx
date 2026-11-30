@@ -1,24 +1,24 @@
 import { useMemo, useRef, useState } from "react";
 import { AppGlyph } from "./apps";
-import { EFFECTS, NETWORKS, WALLPAPERS, WP_BY_ID, WP_FILTERS, type EffectId, type WpCat } from "./data";
+import { BATTERY, EFFECTS, NETWORKS, WALLPAPERS, WP_BY_ID, WP_FILTERS, type EffectId, type WpCat } from "./data";
 import { EdgeEffect } from "./Effects";
 import { Ico, SignalBars, Spinner } from "./Icons";
 import { LiquidSlider } from "./LiquidSlider";
 import { WallpaperLayer } from "./Live";
-import { useWallpaperPalette } from "./palette";
 import { QuickSettings } from "./QuickSettings";
 import { ScaledStage } from "./Stage";
+import { VERSION } from "../site/release";
+import { clearPaletteCache, storedPaletteCount, useWallpaperPalette } from "./palette";
 import { useOS, type SettingsPage } from "./store";
 import { Group, Pill, Row, Segmented, Switch, cx } from "./ui";
 
 const NAV: { id: SettingsPage; label: string; icon: string; group: string; kw: string }[] = [
-  { id: "personalization", label: "Personalization & Wallpapers", icon: "palette", group: "Personalize", kw: "wallpaper live 4k tint chameleon glow edge aurora theme color glass" },
+  { id: "personalization", label: "Personalization", icon: "palette", group: "Personalize", kw: "wallpaper live sakura shinkai ghibli kyoto zen tint chameleon glass theme color taskbar dock preview peek close" },
+  { id: "island", label: "Dynamic Island", icon: "sparkles", group: "Personalize", kw: "island notification hud volume brightness focus media shelf hover" },
   { id: "network", label: "Network & Wi-Fi", icon: "wifi", group: "Connectivity", kw: "wifi wi-fi network ssid internet router password" },
-  { id: "bluetooth", label: "Bluetooth & Devices", icon: "bluetooth", group: "Connectivity", kw: "bluetooth headphones mouse keyboard pair device controller" },
-  { id: "display", label: "Display & Sound", icon: "display", group: "System", kw: "brightness night light scale volume output speaker audio" },
-  { id: "multitasking", label: "Multitasking & Taskbar", icon: "layers", group: "System", kw: "taskbar dock preview peek close window alignment transparency labels" },
-  { id: "battery", label: "Battery & Charging Effects", icon: "bolt", group: "System", kw: "battery charging effect glow edge aurora pulse prism power" },
-  { id: "system", label: "System & About Whirlpool", icon: "info", group: "System", kw: "about version reset export hardware specs" },
+  { id: "bluetooth", label: "Bluetooth", icon: "bluetooth", group: "Connectivity", kw: "bluetooth headphones airpods keyboard mouse pair device controller" },
+  { id: "charging", label: "Charging & Glow Edge", icon: "bolt", group: "System", kw: "battery charging effect glow edge aurora pulse prism power" },
+  { id: "performance", label: "Performance & System", icon: "cpu", group: "System", kw: "eco low power battery saver cache pause display brightness night light scale volume about version reset export" },
 ];
 
 export function MiniMonitor({ className }: { className?: string }) {
@@ -28,7 +28,7 @@ export function MiniMonitor({ className }: { className?: string }) {
   return (
     <ScaledStage className={cx("rounded-xl border border-white/10 bg-black shadow-[0_20px_50px_-20px_rgba(0,0,0,.8)]", className)}>
       <div ref={ref} className="wp-root absolute inset-0">
-        <WallpaperLayer id={s.wallpaper} palette={pal} />
+        <WallpaperLayer id={s.wallpaper} palette={pal} paused={s.ecoMode} />
         <EdgeEffect id={s.effect} charging nonce={0} />
         <div className="glass-dock absolute inset-x-0 bottom-0 flex h-14 items-center justify-center gap-2 pl-[132px]">
           {(["browser", "terminal", "notes", "settings"] as const).map((a) => <AppGlyph key={a} app={a} size={18} />)}
@@ -116,7 +116,7 @@ function Personalization() {
         <Row title="Tint surfaces from wallpaper" desc="Quick settings, dock and flyouts take their colour from the picture."><Switch on={s.chameleon} onChange={(v) => a.set({ chameleon: v })} label="Chameleon tinting" /></Row>
         <Row title="Glass intensity" desc="How much of the wallpaper colour reaches the glass."><Segmented label="Glass intensity" value={s.glassStrength} onChange={(v) => a.set({ glassStrength: v })} options={[{ id: "subtle", label: "Subtle" }, { id: "balanced", label: "Balanced" }, { id: "vivid", label: "Vivid" }]} /></Row>
       </Group>
-      <EffectList />
+      <MultitaskingPage />
     </>
   );
 }
@@ -196,7 +196,7 @@ function BluetoothPage() {
 
 function DisplayPage() {
   const { s, a } = useOS();
-  const out = s.bt.on && s.bt.connected.includes("xm5") ? "Sony WH-1000XM5" : "Speakers";
+  const out = s.bt.on && s.bt.connected.includes("xm5") ? "Sony WH-1000XM5" : s.bt.connected.includes("airpods") ? "AirPods Pro" : "Speakers";
   return (
     <>
       <Group title="Display">
@@ -238,9 +238,57 @@ function BatteryPage() {
       <MiniMonitor className="mb-6" />
       <Group title="Power">
         <Row title="Plugged in" desc="Simulates the charger. The ambient effect plays while charging." icon="bolt"><Switch on={s.charging} onChange={(v) => a.set({ charging: v })} label="Plugged in" /></Row>
-        <Row title="Battery level" desc="Reported by the shell."><span className="tnum text-[13px] text-white/80">82%</span></Row>
+        <Row title="Battery level" desc="Reported by the shell."><span className="tnum text-[13px] text-white/80">{BATTERY}%</span></Row>
       </Group>
       <EffectList />
+    </>
+  );
+}
+
+function IslandPage() {
+  const { s, a } = useOS();
+  const p = s.islandPrefs;
+  const set = (k: keyof typeof p) => (v: boolean) => a.set({ islandPrefs: { ...p, [k]: v } });
+  const test = (label: string, fn: () => void) => (
+    <button disabled={!p.enabled} onClick={fn} className="h-8 rounded-lg bg-white/10 px-3.5 text-[12.5px] font-medium hover:bg-white/15 disabled:opacity-40">{label}</button>
+  );
+  return (
+    <>
+      <Group title="Dynamic Island">
+        <Row title="Show the island" desc="A small pill at the top of the screen. It opens for charging, Wi-Fi, Bluetooth and sliders."><Switch on={p.enabled} onChange={set("enabled")} label="Show the island" /></Row>
+        <Row title="Expand on hover" desc="Music and a drop shelf. Click the island to keep it open."><Switch on={p.hover} onChange={set("hover")} label="Expand on hover" disabled={!p.enabled} /></Row>
+      </Group>
+      <Group title="Show notifications for">
+        <Row title="Charging" desc="Plays the active charging effect around the island." icon="bolt"><Switch on={p.charging} onChange={set("charging")} label="Charging" disabled={!p.enabled} /></Row>
+        <Row title="Wi-Fi and Bluetooth" desc="Network joins, device connects and disconnects." icon="wifi"><Switch on={p.connectivity} onChange={set("connectivity")} label="Wi-Fi and Bluetooth" disabled={!p.enabled} /></Row>
+        <Row title="Volume, brightness and focus" desc="A thin bar instead of a system pop-up." icon="vol2"><Switch on={p.hud} onChange={set("hud")} label="Volume, brightness and focus" disabled={!p.enabled} /></Row>
+      </Group>
+      <Group title="Try it">
+        <Row title="Charging">{test("Play", a.previewEffect)}</Row>
+        <Row title="Wi-Fi">{test("Play", () => a.triggerIslandNotification({ kind: "wifi", ssid: s.wifi.connected ?? "Home_5G_Ultra" }))}</Row>
+        <Row title="Bluetooth">{test("Play", () => a.triggerIslandNotification({ kind: "bt", name: "AirPods Pro", device: "earbuds", connected: true, battery: 92 }))}</Row>
+        <Row title="Volume">{test("Play", () => a.triggerIslandNotification({ kind: "hud", hud: "volume", value: s.muted ? 0 : s.volume, on: !s.muted }))}</Row>
+      </Group>
+    </>
+  );
+}
+
+function PerformancePage() {
+  const { s, a } = useOS();
+  const [n, setN] = useState(storedPaletteCount);
+  return (
+    <>
+      <Group title="Power">
+        <Row title="Low power mode" desc="Stops live wallpaper animation and island effects. The still picture stays." icon="battery"><Switch on={s.ecoMode} onChange={(v) => a.set({ ecoMode: v })} label="Low power mode" /></Row>
+        <Row title="Pause when hidden" desc="Live wallpapers stop drawing while this tab or window is hidden or off screen."><Pill tone="accent">Always on</Pill></Row>
+        <Row title="Wallpaper state" desc={s.ecoMode ? "Paused by low power mode." : "Running when visible."}><span className="text-[12.5px] text-white/65">{s.ecoMode ? "Paused" : "Live"}</span></Row>
+      </Group>
+      <Group title="Theme cache">
+        <Row title="Saved palettes" desc="Colours read from each wallpaper are kept on this device, so switching themes applies them at once."><span className="tnum text-[12.5px] text-white/65">{n} of {WALLPAPERS.length}</span></Row>
+        <Row title="Clear cache"><button onClick={() => { clearPaletteCache(); setN(0); }} className="h-8 rounded-lg bg-white/10 px-3.5 text-[12.5px] font-medium hover:bg-white/15">Clear</button></Row>
+      </Group>
+      <DisplayPage />
+      <SystemPage />
     </>
   );
 }
@@ -248,7 +296,7 @@ function BatteryPage() {
 function SystemPage() {
   const { s, a } = useOS();
   const [armed, setArmed] = useState(false);
-  const spec: [string, string][] = [["Version", "4.2.0-rc9"], ["Shell", "Dock, menu bar, island"], ["Runtime", "Native Rust, no web view"], ["Idle memory", "24 MB"], ["Platforms", "Windows 10/11 · x64, ARM64"], ["Graphics", "DirectComposition + Direct2D"]];
+  const spec: [string, string][] = [["Version", VERSION], ["Shell", "Dock, menu bar, island"], ["Runtime", "Native Rust, no web view"], ["Idle memory", "24 MB"], ["Platforms", "Windows 10/11 · x64, ARM64"], ["Graphics", "DirectComposition + Direct2D"]];
   const exp = () => {
     const blob = new Blob([JSON.stringify({ wallpaper: s.wallpaper, effect: s.effect, chameleon: s.chameleon, glassStrength: s.glassStrength, brightness: s.brightness, volume: s.volume, taskbar: s.taskbar }, null, 2)], { type: "application/json" });
     const u = URL.createObjectURL(blob);
@@ -259,12 +307,12 @@ function SystemPage() {
     <>
       <div className="mb-6 flex items-center gap-4 rounded-xl border border-white/[0.08] bg-white/[0.04] p-4">
         <span className="flex h-14 w-14 items-center justify-center rounded-2xl text-[var(--wp-on-accent)]" style={{ background: "linear-gradient(160deg, rgb(var(--wp-accent-rgb)), rgba(var(--wp-accent-rgb),.6))", boxShadow: "inset 0 1px 0 rgba(255,255,255,.5)" }}><Ico n="sparkles" size={26} /></span>
-        <div><div className="text-[17px] font-semibold">Whirlpool</div><div className="font-mono text-[12px] text-white/55">4.2.0-rc9 · web workspace preview</div></div>
+        <div><div className="text-[17px] font-semibold">Whirlpool</div><div className="font-mono text-[12px] tabular-nums text-white/55">{VERSION} · web workspace preview</div></div>
       </div>
       <Group title="Hardware and software">{spec.map(([k, v]) => <Row key={k} title={k}><span className="text-[12.5px] text-white/65">{v}</span></Row>)}</Group>
       <Group title="Data">
         <Row title="Export settings" desc="Download your choices as JSON."><button onClick={exp} className="h-8 rounded-lg bg-white/10 px-3.5 text-[12.5px] font-medium hover:bg-white/15">Export</button></Row>
-        <Row title="Reset to defaults" desc="Glow Edge, Gotham Rain & Lightning, default sliders."><button onClick={() => { if (armed) { a.resetAll(); setArmed(false); } else { setArmed(true); setTimeout(() => setArmed(false), 3000); } }} className={cx("h-8 rounded-lg px-3.5 text-[12.5px] font-medium", armed ? "bg-rose-500 text-white" : "bg-white/10 hover:bg-white/15")}>{armed ? "Click again to confirm" : "Reset"}</button></Row>
+        <Row title="Reset to defaults" desc="Glow Edge, Sakura Serenity, default sliders."><button onClick={() => { if (armed) { a.resetAll(); setArmed(false); } else { setArmed(true); setTimeout(() => setArmed(false), 3000); } }} className={cx("h-8 rounded-lg px-3.5 text-[12.5px] font-medium", armed ? "bg-rose-500 text-white" : "bg-white/10 hover:bg-white/15")}>{armed ? "Click again to confirm" : "Reset"}</button></Row>
       </Group>
       <p className="px-1 text-[12px] leading-5 text-white/40">This workspace is a browser simulation of Whirlpool's shell for evaluating design. The Windows build is a separate native program.</p>
     </>
@@ -277,7 +325,7 @@ export function SettingsApp() {
   const items = useMemo(() => NAV.filter((n) => !q.trim() || (n.label + " " + n.kw).toLowerCase().includes(q.trim().toLowerCase())), [q]);
   const groups = [...new Set(items.map((i) => i.group))];
   const cur = NAV.find((n) => n.id === s.settingsPage)!;
-  const page = { personalization: <Personalization />, network: <NetworkPage />, bluetooth: <BluetoothPage />, display: <DisplayPage />, multitasking: <MultitaskingPage />, battery: <BatteryPage />, system: <SystemPage /> }[cur.id];
+  const page = { personalization: <Personalization />, island: <IslandPage />, network: <NetworkPage />, bluetooth: <BluetoothPage />, charging: <BatteryPage />, performance: <PerformancePage /> }[cur.id];
   return (
     <div className="wp-settings flex h-full text-white">
       <aside className="mica flex w-60 shrink-0 flex-col border-r border-white/[0.08] p-3">

@@ -17,7 +17,7 @@ const useRoute = () => {
 export default function App() {
   const route = useRoute();
   useEffect(() => {
-    document.title = route === "workspace" ? "Whirlpool Workspace · live shell preview" : "Whirlpool · The taskbar, rebuilt as a dock";
+    document.title = route === "workspace" ? "Whirlpool Workspace · live shell preview" : "Whirlpool · A calmer shell for Windows";
   }, [route]);
   if (route === "workspace")
     return (

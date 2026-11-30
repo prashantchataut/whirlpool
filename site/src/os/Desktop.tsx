@@ -1,5 +1,6 @@
 import { useRef } from "react";
 import { EdgeEffect } from "./Effects";
+import { Island } from "./Island";
 import { WallpaperLayer } from "./Live";
 import { useWallpaperPalette } from "./palette";
 import { QuickSettings } from "./QuickSettings";
@@ -20,7 +21,7 @@ export function Desktop({ primary = false, className }: { primary?: boolean; cla
       className={cx("wp-root absolute inset-0 select-none overflow-hidden bg-black", className)}
       onPointerDown={(e) => s.qsOpen && !(e.target as HTMLElement).closest("[data-qs]") && a.toggleQs(false)}
     >
-      <WallpaperLayer id={s.wallpaper} palette={pal} quality={primary ? 1.5 : 1} />
+      <WallpaperLayer id={s.wallpaper} palette={pal} quality={primary ? 1.5 : 1} paused={s.ecoMode} />
       <div className="absolute inset-0 overflow-hidden">
         {s.windows.map((w) => (
           <WindowFrame key={w.id} win={w} focused={s.focusId === w.id && !w.minimized} hidden={!!s.peekId && s.peekId !== w.id} peeked={s.peekId === w.id} />
@@ -28,6 +29,7 @@ export function Desktop({ primary = false, className }: { primary?: boolean; cla
       </div>
       <div className="pointer-events-none absolute inset-0 z-[50] mix-blend-multiply" style={{ background: "rgb(255,188,120)", opacity: s.nightLight ? 0.5 : 0, transition: "opacity .6s ease" }} />
       <EdgeEffect id={s.effect} charging={s.charging} nonce={s.effectNonce} />
+      <Island />
       <Taskbar />
       <QuickSettings />
       <div className="pointer-events-none absolute inset-0 z-[90] bg-black" style={{ opacity: dim, transition: "opacity .15s linear" }} />

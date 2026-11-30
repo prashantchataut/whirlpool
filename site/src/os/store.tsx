@@ -1,8 +1,26 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, type ReactNode } from "react";
-import { BT_DEVICES, DISCOVERABLE, NETWORKS, type AppId, type BtDevice, type EffectId } from "./data";
+import { BATTERY, BT_DEVICES, DEFAULT_WALLPAPER, DISCOVERABLE, NETWORKS, WP_BY_ID, type AppId, type BtDevice, type BtKind, type EffectId } from "./data";
 
 export type QsPage = "main" | "wifi" | "bt";
-export type SettingsPage = "personalization" | "network" | "bluetooth" | "display" | "multitasking" | "battery" | "system";
+export type SettingsPage = "personalization" | "island" | "network" | "bluetooth" | "charging" | "performance";
+
+/** What the Dynamic Island can be asked to show. */
+export type IslandPayload =
+  | { kind: "charging"; effect: EffectId; level: number }
+  | { kind: "wifi"; ssid: string }
+  | { kind: "bt"; name: string; device: BtKind; connected: boolean; battery: number }
+  | { kind: "hud"; hud: "volume" | "brightness" | "focus"; value: number; on?: boolean };
+export type IslandItem = IslandPayload & { id: number; hold: number };
+
+export interface IslandPrefs {
+  enabled: boolean;
+  charging: boolean;
+  connectivity: boolean;
+  hud: boolean;
+  hover: boolean;
+}
+
+const HOLD = { charging: 3400, wifi: 2600, bt: 2600, hud: 1500, focus: 1800 } as const;
 
 export interface Win {
   id: string;
@@ -23,6 +41,9 @@ export interface OSState {
   effect: EffectId;
   effectNonce: number;
   charging: boolean;
+  ecoMode: boolean;
+  islandPrefs: IslandPrefs;
+  island: IslandItem | null;
   chameleon: boolean;
   glassStrength: "subtle" | "balanced" | "vivid";
   wifi: { on: boolean; connected: string | null; connecting: string | null; saved: string[]; scanning: boolean };
@@ -55,7 +76,7 @@ const WIN_DEFAULT: Record<AppId, { w: number; h: number }> = {
 const BROWSER_PAGES = [
   { kind: "docs", title: "Whirlpool · Release notes", url: "whirlpool.dev/releases" },
   { kind: "board", title: "Roadmap · Linear", url: "linear.app/whirlpool/roadmap" },
-  { kind: "gallery", title: "Wallpaper vault · Gotham & Verse", url: "whirlpool.dev/vault" },
+  { kind: "gallery", title: "Wallpaper vault · Sakura & Shinkai", url: "whirlpool.dev/vault" },
 ];
 const TERM_TITLES = ["pwsh · ~/whirlpool", "cargo · build --release"];
 
@@ -84,16 +105,24 @@ export function seedWindows(): { windows: Win[]; topZ: number; uid: number } {
   return { windows, topZ: 5, uid: 10 };
 }
 
-export function initialState(opts?: { wallpaper?: string; qsOpen?: boolean; windows?: boolean }): OSState {
-  const seeded = opts?.windows === false ? { windows: [], topZ: 0, uid: 10 } : seedWindows();
+export function calmWindows(): { windows: Win[]; topZ: number; uid: number } {
+  const mk = (id: string, app: AppId, x: number, y: number, z: number, n: number, w: number, h: number): Win => ({ id, app, x, y, z, w, h, minimized: false, maxed: false, data: initialData(app, n) });
+  return { windows: [mk("w1", "browser", 70, 118, 1, 1, 600, 370), mk("w2", "notes", 700, 170, 2, 0, 380, 300)], topZ: 2, uid: 10 };
+}
+
+export function initialState(opts?: { wallpaper?: string; qsOpen?: boolean; windows?: boolean | "calm" }): OSState {
+  const seeded = opts?.windows === false ? { windows: [], topZ: 0, uid: 10 } : opts?.windows === "calm" ? calmWindows() : seedWindows();
   return {
-    wallpaper: opts?.wallpaper ?? "live-gotham",
+    wallpaper: opts?.wallpaper ?? DEFAULT_WALLPAPER,
     effect: "edge",
     effectNonce: 0,
     charging: true,
+    ecoMode: false,
+    islandPrefs: { enabled: true, charging: true, connectivity: true, hud: true, hover: true },
+    island: null,
     chameleon: true,
     glassStrength: "balanced",
-    wifi: { on: true, connected: "Home_5G_Ultra", connecting: null, saved: ["Home_5G_Ultra", "Studio_Mesh_6E"], scanning: false },
+    wifi: { on: true, connected: "Home_5G_Ultra", connecting: null, saved: ["Home_5G_Ultra", "Sakura_Studio_5G"], scanning: false },
     bt: { on: true, connected: ["xm5", "mx"], connecting: null, devices: [...BT_DEVICES], scanning: false },
     airplane: false,
     dnd: false,
@@ -186,8 +215,8 @@ function reducer(s: OSState, a: Action): OSState {
   }
 }
 
-const KEY = "whirlpool-web-workspace-v2";
-const PERSIST: (keyof OSState)[] = ["wallpaper", "effect", "charging", "chameleon", "glassStrength", "wifi", "bt", "airplane", "dnd", "nightLight", "brightness", "volume", "muted", "scale", "taskbar"];
+const KEY = "whirlpool-web-workspace-v3";
+const PERSIST: (keyof OSState)[] = ["wallpaper", "effect", "charging", "ecoMode", "islandPrefs", "chameleon", "glassStrength", "wifi", "bt", "airplane", "dnd", "nightLight", "brightness", "volume", "muted", "scale", "taskbar"];
 
 function load(base: OSState): OSState {
   try {
@@ -196,6 +225,8 @@ function load(base: OSState): OSState {
     const p = JSON.parse(raw);
     const next = { ...base };
     for (const k of PERSIST) if (p[k] !== undefined) (next as any)[k] = p[k];
+    if (!WP_BY_ID[next.wallpaper]) next.wallpaper = DEFAULT_WALLPAPER;
+    next.islandPrefs = { ...base.islandPrefs, ...next.islandPrefs };
     next.wifi = { ...next.wifi, connecting: null, scanning: false };
     next.bt = { ...next.bt, connecting: null, scanning: false };
     return next;
@@ -229,6 +260,14 @@ export interface Actions {
   btScan: () => void;
   setAirplane: (on: boolean) => void;
   resetAll: () => void;
+  triggerIslandNotification: (p: IslandPayload) => void;
+  dismissIsland: () => void;
+}
+
+/** Global entry point: queue a notification on the primary workspace's Dynamic Island. */
+let primaryTrigger: ((p: IslandPayload) => void) | null = null;
+export function triggerIslandNotification(p: IslandPayload) {
+  primaryTrigger?.(p);
 }
 
 interface Ctx {
@@ -254,7 +293,7 @@ export function OSProvider({
   embedded?: boolean;
   wallpaper?: string;
   qsOpen?: boolean;
-  windows?: boolean;
+  windows?: boolean | "calm";
 }) {
   const [s, dispatch] = useReducer(reducer, undefined, () => {
     const base = initialState({ wallpaper, qsOpen, windows });
@@ -267,6 +306,49 @@ export function OSProvider({
   const later = useCallback((fn: () => void, ms: number) => {
     timers.current.push(window.setTimeout(fn, ms));
   }, []);
+
+  // Dynamic Island queue: one item on screen, the rest wait. A HUD replaces a HUD of the same kind in place.
+  const isl = useRef({ cur: null as IslandItem | null, queue: [] as IslandItem[], timer: 0, n: 0 });
+  const play = useCallback((it: IslandItem | null) => {
+    const q = isl.current;
+    clearTimeout(q.timer);
+    q.cur = it;
+    dispatch({ t: "patch", p: { island: it } });
+    if (it) q.timer = window.setTimeout(() => play(q.queue.shift() ?? null), it.hold);
+  }, []);
+  useEffect(() => () => clearTimeout(isl.current.timer), []);
+  const trigger = useCallback(
+    (p: IslandPayload) => {
+      const pr = sRef.current.islandPrefs;
+      if (!pr.enabled) return;
+      if (p.kind === "charging" && !pr.charging) return;
+      if ((p.kind === "wifi" || p.kind === "bt") && !pr.connectivity) return;
+      if (p.kind === "hud" && !pr.hud) return;
+      const q = isl.current;
+      const it: IslandItem = { ...p, id: ++q.n, hold: p.kind === "hud" ? (p.hud === "focus" ? HOLD.focus : HOLD.hud) : HOLD[p.kind] };
+      if (p.kind === "hud") {
+        q.queue = q.queue.filter((x) => !(x.kind === "hud" && x.hud === p.hud));
+        if (q.cur?.kind === "hud" && q.cur.hud === p.hud) return play({ ...it, id: q.cur.id });
+        if (!q.cur || q.cur.kind === "charging") return play(it);
+      }
+      if (p.kind === "charging") q.queue = q.queue.filter((x) => x.kind !== "charging");
+      if (!q.cur) return play(it);
+      q.queue.push(it);
+      if (q.queue.length > 4) q.queue.shift();
+    },
+    [play],
+  );
+  useEffect(() => {
+    if (embedded) return;
+    primaryTrigger = trigger;
+    return () => {
+      if (primaryTrigger === trigger) primaryTrigger = null;
+    };
+  }, [embedded, trigger]);
+  const chargeNote = useCallback(() => {
+    const e = sRef.current.effect;
+    if (e !== "off") trigger({ kind: "charging", effect: e, level: BATTERY });
+  }, [trigger]);
 
   useEffect(() => {
     if (wallpaper) dispatch({ t: "patch", p: { wallpaper } });
@@ -288,10 +370,26 @@ export function OSProvider({
 
   const a = useMemo<Actions>(
     () => ({
-      set: (p) => dispatch({ t: "patch", p }),
+      set: (p) => {
+        dispatch({ t: "patch", p });
+        const cur = sRef.current;
+        if ("volume" in p || "muted" in p) {
+          const muted = p.muted ?? cur.muted;
+          trigger({ kind: "hud", hud: "volume", value: muted ? 0 : (p.volume ?? cur.volume), on: !muted });
+        }
+        if ("brightness" in p) trigger({ kind: "hud", hud: "brightness", value: p.brightness! });
+        if ("dnd" in p) trigger({ kind: "hud", hud: "focus", value: p.dnd ? 100 : 0, on: !!p.dnd });
+        if (p.charging === true && !cur.charging) later(chargeNote, 0);
+      },
       setWallpaper: (id) => dispatch({ t: "patch", p: { wallpaper: id } }),
-      setEffect: (e) => dispatch({ t: "patch", p: { effect: e, effectNonce: sRef.current.effectNonce + 1 } }),
-      previewEffect: () => dispatch({ t: "patch", p: { effectNonce: sRef.current.effectNonce + 1 } }),
+      setEffect: (e) => {
+        dispatch({ t: "patch", p: { effect: e, effectNonce: sRef.current.effectNonce + 1 } });
+        if (e !== "off") trigger({ kind: "charging", effect: e, level: BATTERY });
+      },
+      previewEffect: () => {
+        dispatch({ t: "patch", p: { effectNonce: sRef.current.effectNonce + 1 } });
+        chargeNote();
+      },
       open: (app, page) => dispatch({ t: "open", app, page }),
       focus: (id) => dispatch({ t: "focus", id }),
       close: (id) => dispatch({ t: "close", id }),
@@ -305,9 +403,16 @@ export function OSProvider({
       peek: (id) => dispatch({ t: "patch", p: { peekId: id } }),
       wifiPower: (on) => {
         dispatch({ t: "wifi", p: { on, connected: on ? sRef.current.wifi.connected : null, connecting: null } });
-        if (on && !sRef.current.wifi.connected) {
+        const known = sRef.current.wifi.connected;
+        if (on && known) trigger({ kind: "wifi", ssid: known });
+        if (on && !known) {
           const home = sRef.current.wifi.saved[0];
-          if (home) later(() => sRef.current.wifi.on && !sRef.current.wifi.connected && dispatch({ t: "wifi", p: { connected: home } }), 900);
+          if (home)
+            later(() => {
+              if (!sRef.current.wifi.on || sRef.current.wifi.connected) return;
+              dispatch({ t: "wifi", p: { connected: home } });
+              trigger({ kind: "wifi", ssid: home });
+            }, 900);
         }
       },
       wifiScan: () => {
@@ -323,6 +428,7 @@ export function OSProvider({
           later(() => {
             const w = sRef.current.wifi;
             dispatch({ t: "wifi", p: { connecting: null, connected: ssid, saved: w.saved.includes(ssid) ? w.saved : [...w.saved, ssid] } });
+            trigger({ kind: "wifi", ssid });
             resolve(true);
           }, 1400);
         }),
@@ -331,11 +437,17 @@ export function OSProvider({
       btToggle: (id) => {
         const b = sRef.current.bt;
         if (!b.on) return;
-        if (b.connected.includes(id)) return dispatch({ t: "bt", p: { connected: b.connected.filter((x) => x !== id) } });
+        const dev = b.devices.find((d) => d.id === id);
+        if (b.connected.includes(id)) {
+          dispatch({ t: "bt", p: { connected: b.connected.filter((x) => x !== id) } });
+          if (dev) trigger({ kind: "bt", name: dev.name, device: dev.kind, connected: false, battery: dev.battery });
+          return;
+        }
         dispatch({ t: "bt", p: { connecting: id } });
         later(() => {
           const cur = sRef.current.bt;
           dispatch({ t: "bt", p: { connecting: null, connected: [...cur.connected.filter((x) => x !== id), id] } });
+          if (dev) trigger({ kind: "bt", name: dev.name, device: dev.kind, connected: true, battery: dev.battery });
         }, 1100);
       },
       btScan: () => {
@@ -352,6 +464,11 @@ export function OSProvider({
           dispatch({ t: "bt", p: { on: false, connected: [], connecting: null } });
         }
       },
+      triggerIslandNotification: trigger,
+      dismissIsland: () => {
+        isl.current.queue = [];
+        play(null);
+      },
       resetAll: () => {
         try {
           localStorage.removeItem(KEY);
@@ -362,7 +479,7 @@ export function OSProvider({
         dispatch({ t: "patch", p: { ...base, windows: sRef.current.windows, topZ: sRef.current.topZ, uid: sRef.current.uid, focusId: sRef.current.focusId, qsOpen: false } });
       },
     }),
-    [later, wallpaper],
+    [later, wallpaper, trigger, play, chargeNote],
   );
 
   const value = useMemo(() => ({ s, a, embedded }), [s, a, embedded]);

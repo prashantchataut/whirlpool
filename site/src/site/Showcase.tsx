@@ -1,320 +1,247 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Desktop } from "../os/Desktop";
-import { WP_BY_ID } from "../os/data";
-import { useWallpaperPalette } from "../os/palette";
+import { EFFECTS } from "../os/data";
 import { ScaledStage } from "../os/Stage";
 import { OSProvider, useOS } from "../os/store";
 import { cx } from "../os/ui";
-import { EngineDemo, PreviewDemo, QuickSettingsDemo, VaultCarousel } from "./demos";
-import { FILES, RELEASE_URL, REPO, SUMS, SUMS_URL, VERSION } from "./release";
-import { GlassCard, Ico, Reveal } from "./shared";
-import cap01 from "../assets/captures/01-desktop.jpg";
-import cap02 from "../assets/captures/01b-desktop-apps.jpg";
-import cap03 from "../assets/captures/04-quick-settings.jpg";
-import cap04 from "../assets/captures/08-settings.jpg";
-import cap05 from "../assets/captures/02-volume-pill.jpg";
-import cap06 from "../assets/captures/03-start-grid.jpg";
-import cap07 from "../assets/captures/05-command-palette.jpg";
+import { IslandDemo, PreviewDemo, QuickSettingsDemo, ThemeChips } from "./demos";
+import { CAPTURES_URL, EXE_URL, FILES, META, RELEASE_URL, REPO, SUMS_URL, VERSION } from "./release";
+import { Card, Ico, Reveal } from "./shared";
 
-const CAPTURES = [
-  { id: "desktop", tab: "Desktop", src: cap01, text: "Dock and menu bar over the desktop. The Windows taskbar is hidden." },
-  { id: "apps", tab: "In use", src: cap02, text: "With windows open: Explorer and a text file." },
-  { id: "quick", tab: "Quick settings", src: cap03, text: "Quick settings in the shipping build, 320 px wide, 48 px tiles." },
-  { id: "volume", tab: "Volume", src: cap05, text: "Volume pill. The Windows flyout stays closed." },
-  { id: "start", tab: "Start grid", src: cap06, text: "Start grid. Type to filter, arrows to move." },
-  { id: "palette", tab: "Ctrl+K", src: cap07, text: "Command palette: apps, files, windows, settings." },
-  { id: "settings", tab: "Settings", src: cap04, text: "Settings in the shipping build." },
-];
-
-const HERO_TABS = [
-  { id: "gotham", label: "Gotham Noir", wp: "live-gotham" },
-  { id: "verse", label: "Spider-Verse", wp: "live-verse" },
-  { id: "aurora", label: "Aurora Live", wp: "live-aurora" },
-  { id: "settings", label: "Whirlpool Settings", wp: "" },
-] as const;
+const H = "text-slate-50 [text-wrap:balance]";
+const MONO = "font-mono tabular-nums";
 
 function Nav() {
+  const links = [["Interactive Preview", "#preview"], ["Dynamic Island", "#island"], ["Themes", "#themes"], ["Changelog", "#changelog"]];
   return (
-    <header className="fixed inset-x-0 top-0 z-50 border-b border-white/[0.07] bg-[#07080c]/70 backdrop-blur-xl">
-      <div className="mx-auto flex h-14 max-w-[1240px] items-center justify-between px-5">
-        <a href="#top" className="font-display text-[17px] font-extrabold tracking-tight">Whirlpool</a>
-        <nav aria-label="Sections" className="hidden items-center gap-7 text-[13.5px] text-white/60 md:flex">
-          {[["Features", "#features"], ["Vault", "#vault"], ["Captures", "#captures"], ["Changes", "#changes"], ["Download", "#download"]].map(([l, h]) => (
-            <a key={h} href={h} className="transition-colors hover:text-white">{l}</a>
-          ))}
-          <a href={REPO} className="transition-colors hover:text-white">GitHub</a>
-        </nav>
-        <a href="#/workspace" className="flex h-9 items-center gap-1.5 rounded-full px-4 text-[13px] font-semibold text-[var(--wp-on-accent)] transition-[filter,transform] duration-300 hover:brightness-110 active:scale-[.97]" style={{ background: "rgb(var(--wp-accent-rgb))" }}>
-          Launch workspace <Ico n="arrowR" size={14} sw={2.2} />
+    <header className="fixed inset-x-0 top-0 z-50 h-14 border-b border-white/[0.07] bg-[#090a0f]/80 backdrop-blur-xl">
+      <div className="mx-auto flex h-full max-w-[1200px] items-center justify-between gap-4 px-5">
+        <a href="#top" className="flex items-center gap-2.5">
+          <span className="text-[16px] font-semibold tracking-[-0.03em] text-slate-50">Whirlpool</span>
+          <span className={cx(MONO, "rounded-full border border-white/[0.09] px-2 py-0.5 text-[11px] leading-4 text-slate-400")}>v{VERSION}</span>
         </a>
+        <nav aria-label="Sections" className="hidden items-center gap-7 text-[13px] text-slate-400 lg:flex">
+          {links.map(([l, h]) => (
+            <a key={h} href={h} className="transition-colors hover:text-slate-50">{l}</a>
+          ))}
+        </nav>
+        <div className="flex items-center gap-2">
+          <a href="#/workspace" className="hidden h-9 items-center rounded-full px-3.5 text-[13px] font-medium text-slate-300 transition-colors hover:text-slate-50 sm:flex">Open Web Workspace</a>
+          <a href={EXE_URL} className="flex h-9 items-center rounded-full bg-white px-4 text-[13px] font-medium text-zinc-950 transition-colors hover:bg-zinc-200">Download .exe</a>
+        </div>
       </div>
     </header>
   );
 }
 
-function Switcher({ onWp }: { onWp: (id: string) => void }) {
-  const { s, a } = useOS();
-  const [tab, setTab] = useState<(typeof HERO_TABS)[number]["id"]>("gotham");
-  const pick = (t: (typeof HERO_TABS)[number]) => {
-    setTab(t.id);
-    const st = s.windows.find((w) => w.app === "settings");
-    if (t.id === "settings") {
-      a.toggleQs(false);
-      a.open("settings", "personalization");
-    } else {
-      if (st) a.close(st.id);
-      onWp(t.wp);
-      a.set({ qsOpen: true, qsPage: "main" });
-    }
-  };
+function Trigger({ icon, children, onClick, pressed }: { icon: string; children: ReactNode; onClick: () => void; pressed?: boolean }) {
   return (
-    <div className="mx-auto mt-6 flex w-fit max-w-full flex-wrap justify-center gap-1 rounded-full border border-white/10 bg-white/[0.04] p-1 backdrop-blur-md" role="tablist" aria-label="Preview theme">
-      {HERO_TABS.map((t) => (
-        <button key={t.id} role="tab" aria-selected={tab === t.id} onClick={() => pick(t)} className={cx("h-10 rounded-full px-5 text-[13.5px] font-medium transition-[background-color,color,transform] duration-300 active:scale-[.97]", tab === t.id ? "text-[var(--wp-on-accent)]" : "text-white/65 hover:text-white")} style={tab === t.id ? { background: "rgb(var(--wp-accent-rgb))", boxShadow: "0 6px 24px -6px rgba(var(--wp-accent-rgb),.7)" } : undefined}>
-          {t.label}
-        </button>
-      ))}
-    </div>
+    <button
+      onClick={onClick}
+      aria-pressed={pressed}
+      className="flex h-9 items-center gap-2 rounded-full border border-white/[0.07] bg-white/[0.03] pl-3 pr-3.5 text-[13px] font-medium text-slate-200 transition-[background-color,transform] duration-200 hover:bg-white/[0.08] active:scale-[.97]"
+    >
+      <Ico n={icon} size={15} className="text-slate-400" />
+      {children}
+    </button>
   );
 }
 
-function Hero({ wp, setWp }: { wp: string; setWp: (id: string) => void }) {
+function Playground() {
+  const { s, a } = useOS();
+  const first = useRef(true);
+  useEffect(() => {
+    if (!first.current) return;
+    first.current = false;
+    const id = window.setTimeout(a.previewEffect, 1300);
+    return () => clearTimeout(id);
+  }, [a]);
+  const effectName = EFFECTS.find((e) => e.id === s.effect)?.name ?? "Glow Edge";
+  const pods = s.bt.connected.includes("airpods");
+  const alt = s.wifi.connected === "Home_5G_Ultra" ? "Sakura_Studio_5G" : "Home_5G_Ultra";
   return (
-    <section id="top" className="relative px-5 pt-32 text-center">
-      <p className="reveal in mx-auto inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.04] px-3 py-1 font-mono text-[11.5px] tracking-wide text-white/60">
-        <span className="h-1.5 w-1.5 rounded-full" style={{ background: "rgb(var(--wp-accent-rgb))", boxShadow: "0 0 10px rgb(var(--wp-accent-rgb))" }} />
-        v{VERSION} · Windows 10 and 11 · x64 and ARM64
-      </p>
-      <h1 className="mx-auto mt-6 max-w-[860px] font-display text-[clamp(2.6rem,6.6vw,5.4rem)] font-extrabold leading-[0.98] tracking-[-0.04em]">
-        The taskbar, rebuilt <span className="bg-clip-text text-transparent" style={{ backgroundImage: "linear-gradient(100deg, #fff 10%, rgb(var(--wp-accent-rgb)) 60%, rgb(var(--wp-glow-rgb)))" }}>as a dock.</span>
-      </h1>
-      <p className="mx-auto mt-6 max-w-[600px] text-[17px] leading-relaxed text-white/60">
-        Dock, menu bar and island in one native Rust program. Quick settings that take their colour from your wallpaper. Quit it and the taskbar is back.
-      </p>
-      <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
-        <a href="#/workspace" className="flex h-12 items-center gap-2 rounded-full px-6 text-[15px] font-semibold text-[var(--wp-on-accent)] transition-[filter,transform] duration-300 hover:brightness-110 active:scale-[.97]" style={{ background: "rgb(var(--wp-accent-rgb))", boxShadow: "0 10px 40px -10px rgba(var(--wp-accent-rgb),.8), inset 0 1px 0 rgba(255,255,255,.45)" }}>
-          Launch Live Workspace <Ico n="arrowR" size={16} sw={2.2} />
-        </a>
-        <a href={FILES[0].url} className="flex h-12 items-center gap-2.5 rounded-full border border-white/12 bg-white/[0.04] pl-5 pr-3 text-[15px] font-medium transition-colors hover:bg-white/[0.09]">
-          <Ico n="download" size={16} /> Download Latest Release
-          <span className="rounded-full bg-white/10 px-2 py-0.5 font-mono text-[11px] text-white/70">{VERSION}</span>
-        </a>
+    <>
+      <div className="rounded-[20px] border border-white/[0.08] bg-[#12141c] p-1.5 shadow-[0_40px_100px_-40px_rgba(0,0,0,.9)]">
+        <ScaledStage className="rounded-[14px] bg-black">
+          <Desktop />
+        </ScaledStage>
       </div>
-
-      <OSProvider embedded wallpaper={wp} qsOpen>
-        <div className="relative mx-auto mt-14 max-w-[1180px]">
-          <div aria-hidden className="pointer-events-none absolute -inset-x-24 -inset-y-16 -z-10 opacity-80" style={{ background: "radial-gradient(55% 60% at 50% 55%, rgba(var(--wp-glow-rgb),.34), transparent 70%), radial-gradient(40% 40% at 20% 30%, rgba(var(--wp-accent-rgb),.16), transparent 70%)", transition: "opacity .6s" }} />
-          <div className="rounded-[26px] border border-white/[0.12] bg-gradient-to-b from-[#1a1c24] to-[#0b0c11] p-[9px] shadow-[0_60px_140px_-40px_rgba(0,0,0,.95),inset_0_1px_0_rgba(255,255,255,.18)]">
-            <div className="relative overflow-hidden rounded-[18px] ring-1 ring-black">
-              <ScaledStage><Desktop /></ScaledStage>
-              <div aria-hidden className="pointer-events-none absolute inset-0 rounded-[18px]" style={{ boxShadow: "inset 0 1px 0 rgba(255,255,255,.14)" }} />
-            </div>
-          </div>
-          <div aria-hidden className="mx-auto h-3 w-[26%] rounded-b-2xl bg-gradient-to-b from-[#1b1d25] to-[#0a0b0f]" />
+      <div className="mt-5 flex flex-col items-center gap-3">
+        <div className="flex flex-wrap justify-center gap-2" role="group" aria-label="Try the island">
+          <Trigger icon="bolt" onClick={a.previewEffect}>Trigger charging ({effectName})</Trigger>
+          <Trigger icon={pods ? "x" : "earbuds"} onClick={() => a.btToggle("airpods")}>{pods ? "Disconnect" : "Connect"} AirPods Pro</Trigger>
+          <Trigger icon="wifi" onClick={() => a.wifiConnect(alt)}>Switch Wi-Fi</Trigger>
         </div>
-        <Switcher onWp={setWp} />
-        <p className="mx-auto mt-4 max-w-[520px] text-[12.5px] leading-relaxed text-white/40">
-          A live browser simulation of the shell. Open quick settings, switch the Wi-Fi network, hover the dock and close a window from its preview.
-        </p>
+        <div id="themes" className="flex scroll-mt-24 flex-wrap items-center justify-center gap-x-3 gap-y-2">
+          <span className="font-mono text-[11.5px] uppercase tracking-[0.1em] text-slate-500">Theme</span>
+          <ThemeChips className="justify-center" />
+        </div>
+        <div className="flex items-center gap-3">
+          <span className="font-mono text-[11.5px] uppercase tracking-[0.1em] text-slate-500">Effect</span>
+          <div role="radiogroup" aria-label="Charging effect" className="flex rounded-full border border-white/[0.07] bg-white/[0.03] p-[3px]">
+            {EFFECTS.filter((e) => e.id === "edge" || e.id === "aurora").map((e) => (
+              <button key={e.id} role="radio" aria-checked={s.effect === e.id} onClick={() => a.setEffect(e.id)} className={cx("h-[30px] rounded-full px-3.5 text-[12.5px] font-medium transition-colors duration-200", s.effect === e.id ? "bg-white/[0.12] text-slate-50" : "text-slate-400 hover:text-slate-200")}>{e.name}</button>
+            ))}
+          </div>
+        </div>
+      </div>
+    </>
+  );
+}
+
+function Hero() {
+  return (
+    <section id="preview" className="scroll-mt-14 px-5 pb-8 pt-32 sm:pt-36">
+      <div className="mx-auto max-w-[760px] text-center">
+        <h1 className={cx(H, "text-[clamp(2.4rem,5.6vw,4.4rem)] font-semibold leading-[1.04] tracking-[-0.03em]")}>A calmer, smarter shell for your desktop.</h1>
+        <p className="mx-auto mt-5 max-w-[560px] text-[17px] leading-7 text-slate-400 [text-wrap:pretty]">Whirlpool replaces the Windows taskbar with a dock, a menu bar and a Dynamic Island. Native Rust, no web view.</p>
+        <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
+          <a href={EXE_URL} className="flex h-11 items-center gap-2 rounded-full bg-white px-5 text-[14px] font-medium text-zinc-950 transition-colors hover:bg-zinc-200"><Ico n="download" size={16} /> Download for Windows (.exe)</a>
+          <a href="#/workspace" className="flex h-11 items-center gap-2 rounded-full border border-white/[0.12] px-5 text-[14px] font-medium text-slate-100 transition-colors hover:bg-white/[0.06]">Try Live in Browser <Ico n="arrowR" size={15} /></a>
+        </div>
+        <p className={cx(MONO, "mt-4 text-[12px] text-slate-500")}>Windows 10 and 11 · x64 and ARM64 · pre-release {VERSION}</p>
+      </div>
+      <OSProvider embedded qsOpen windows="calm">
+        <div className="mx-auto mt-12 max-w-[1120px]">
+          <Playground />
+          <p className="mt-5 text-center text-[12px] text-slate-500">This frame is a browser simulation of the shell. The Windows program is a separate native app.</p>
+        </div>
       </OSProvider>
     </section>
   );
 }
 
-function Specs() {
-  const items = [["24 MB", "idle memory"], ["0% CPU", "while the dock sleeps"], ["x64 · ARM64", "native, no web view"], ["Rust", "Win32 + DirectComposition"]];
+function FeatureCard({ title, text, children, foot }: { title: string; text: string; children: ReactNode; foot?: ReactNode }) {
   return (
-    <Reveal className="mx-auto mt-28 max-w-[1100px] px-5">
-      <dl className="grid grid-cols-2 divide-white/[0.08] border-y border-white/[0.08] md:grid-cols-4 md:divide-x">
-        {items.map(([k, v]) => (
-          <div key={k} className="px-4 py-6 text-center md:text-left">
-            <dt className="font-mono text-[20px] font-medium tracking-tight">{k}</dt>
-            <dd className="mt-1 text-[12.5px] text-white/50">{v}</dd>
-          </div>
-        ))}
-      </dl>
-    </Reveal>
+    <Card className="flex flex-col p-5">
+      <h3 className="text-[17px] font-semibold tracking-[-0.02em] text-slate-50">{title}</h3>
+      <p className="mt-2 min-h-[72px] text-[14px] leading-6 text-slate-400 [text-wrap:pretty]">{text}</p>
+      <div className="mt-4">{children}</div>
+      {foot && <div className="mt-auto pt-4 text-[12.5px] text-slate-500">{foot}</div>}
+    </Card>
   );
 }
 
-function Bento({ wp, setWp }: { wp: string; setWp: (id: string) => void }) {
+function Features() {
   return (
-    <section id="features" className="mx-auto mt-28 max-w-[1240px] scroll-mt-20 px-5">
+    <section id="island" className="mx-auto mt-24 max-w-[1240px] scroll-mt-20 px-5">
       <Reveal>
-        <p className="font-mono text-[12px] uppercase tracking-[0.14em] text-white/45">What changed</p>
-        <h2 className="mt-3 max-w-[720px] font-display text-[clamp(2rem,4.4vw,3.4rem)] font-extrabold leading-[1.02] tracking-[-0.035em]">Small controls, done properly.</h2>
+        <p className="font-mono text-[11.5px] uppercase tracking-[0.12em] text-slate-500">Features</p>
+        <h2 className={cx(H, "mt-3 max-w-[640px] text-[clamp(1.8rem,3.4vw,2.6rem)] font-semibold leading-[1.08] tracking-[-0.03em]")}>Three parts of the shell, redone.</h2>
       </Reveal>
-      <div className="mt-10 grid gap-4 md:grid-cols-6">
-        <Reveal className="md:col-span-4 md:row-span-2">
-          <GlassCard className="h-full" inner="flex flex-col gap-6 md:flex-row">
-            <div className="md:w-[40%]">
-              <h3 className="font-display text-[24px] font-bold tracking-tight">Chameleon quick settings</h3>
-              <p className="mt-2 text-[14.5px] leading-relaxed text-white/60">The panel reads your wallpaper and tints its glass, tiles and sliders to match, with text contrast clamped so it stays legible.</p>
-              <ul className="mt-5 space-y-3 text-[13.5px] text-white/70">
-                <li className="flex gap-2.5"><Ico n="wifi" size={16} className="mt-0.5 shrink-0 text-white/45" /><span><b className="font-medium text-white">Wi-Fi and Bluetooth, inline.</b> The tile toggles the radio. The chevron slides a network or device picker into the same panel.</span></li>
-                <li className="flex gap-2.5"><Ico n="sun" size={16} className="mt-0.5 shrink-0 text-white/45" /><span><b className="font-medium text-white">Liquid-glass sliders.</b> Brightness and volume with a bead that swells under your finger.</span></li>
-              </ul>
-              <p className="mt-5 text-[12.5px] text-white/40">Try it: open the chevron on Wi-Fi or Bluetooth.</p>
-            </div>
-            <div className="min-w-0 flex-1"><QuickSettingsDemo /></div>
-          </GlassCard>
+      <div className="mt-10 grid gap-4 lg:grid-cols-3">
+        <Reveal className="flex">
+          <FeatureCard
+            title="Dynamic Island for desktop"
+            text="Charging plays Glow Edge or Aurora around the island. Wi-Fi and Bluetooth connections, volume, brightness and focus show up there too. Hover it for music and a drop shelf."
+            foot="Hover the island to open it."
+          >
+            <IslandDemo />
+          </FeatureCard>
         </Reveal>
-        <Reveal className="h-full md:col-span-2" delay={80}>
-          <GlassCard className="h-full">
-            <h3 className="font-display text-[19px] font-bold tracking-tight">Close from the preview</h3>
-            <p className="mb-4 mt-1.5 text-[13.5px] leading-relaxed text-white/60">Every open window of an app, side by side. Hit × or middle-click. Focus stays put.</p>
+        <Reveal className="flex" delay={70}>
+          <FeatureCard
+            title="Chameleon quick settings"
+            text="The panel takes its tint from your wallpaper. Wi-Fi and Bluetooth tiles toggle on the left and open a switcher on the chevron, without leaving the panel."
+            foot="Open the chevron on Wi-Fi or Bluetooth."
+          >
+            <QuickSettingsDemo />
+          </FeatureCard>
+        </Reveal>
+        <Reveal className="flex" delay={140}>
+          <FeatureCard
+            title="Taskbar previews and Settings"
+            text="Hover an app to see every open window. Close one with × or a middle click and focus stays where it is. Settings has a low power mode that pauses live wallpapers."
+            foot={<>Close a card with <span className="text-slate-300">×</span>, or <a href="#/workspace" className="text-slate-300 underline decoration-white/20 underline-offset-4 hover:text-slate-50">open the workspace</a>.</>}
+          >
             <PreviewDemo />
-          </GlassCard>
+          </FeatureCard>
         </Reveal>
-        <Reveal className="h-full md:col-span-2" delay={140}>
-          <GlassCard className="h-full">
-            <h3 className="font-display text-[19px] font-bold tracking-tight">Settings with a live monitor</h3>
-            <p className="mb-4 mt-1.5 text-[13.5px] leading-relaxed text-white/60">Glow Edge is the default charging effect. Aurora is the second.</p>
-            <EngineDemo />
-          </GlassCard>
-        </Reveal>
-        <Reveal className="md:col-span-6" delay={80}>
-          <GlassCard>
-            <div id="vault" className="scroll-mt-24" />
-            <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
-              <div>
-                <h3 className="font-display text-[24px] font-bold tracking-tight">Wallpaper vault</h3>
-                <p className="mt-1.5 max-w-[560px] text-[14px] leading-relaxed text-white/60">Twelve wallpapers, four of them live: rain and lightning, halftone embers, aurora, and glass rain. Pictures are original artwork; the live layers are 60 fps canvas shaders that pause off-screen.</p>
+      </div>
+    </section>
+  );
+}
+
+const CHANGES: [string, string][] = [
+  ["Windows", "Updater orders release candidates by number, so rc10 is newer than rc9. Install rc10 or later by hand once."],
+  ["Windows", "Optional desktop clock behind your windows. Wallpaper studio check on a Windows runner."],
+  ["Workspace", "Dynamic Island: charging effects, Wi-Fi, Bluetooth, volume, brightness, focus, media and a drop shelf."],
+  ["Workspace", "Five calm wallpapers replace the twelve noir and comic ones. Palettes are cached for instant switching."],
+  ["Workspace", "Low power mode and hidden-tab pausing for live wallpapers."],
+];
+
+function Release() {
+  return (
+    <section id="changelog" className="mx-auto mt-28 max-w-[1100px] scroll-mt-20 px-5">
+      <Reveal>
+        <Card className="overflow-hidden">
+          <div className="grid lg:grid-cols-[1.05fr_1fr]">
+            <div className="border-b border-white/[0.07] p-6 sm:p-8 lg:border-b-0 lg:border-r">
+              <div className="flex items-center gap-2.5">
+                <h2 className={cx(H, "text-[24px] font-semibold tracking-[-0.03em]")}>Whirlpool <span className={MONO}>{VERSION}</span></h2>
+                <span className="rounded-full border border-white/[0.09] px-2 py-0.5 text-[11px] leading-4 text-slate-400">Pre-release</span>
               </div>
-              <span className="font-mono text-[12px] text-white/40">{WP_BY_ID[wp]?.name}</span>
+              <ul className="mt-6 divide-y divide-white/[0.06] text-[13.5px] leading-6">
+                {CHANGES.map(([k, t]) => (
+                  <li key={t} className="grid grid-cols-[84px_1fr] gap-3 py-3 first:pt-0">
+                    <span className="font-mono text-[11.5px] leading-6 text-slate-500">{k}</span>
+                    <span className="text-slate-300 [text-wrap:pretty]">{t}</span>
+                  </li>
+                ))}
+              </ul>
+              <dl className="mt-6 grid grid-cols-[84px_1fr] gap-x-3 gap-y-1.5 text-[12.5px]">
+                <dt className="font-mono text-[11.5px] text-slate-500">Requires</dt>
+                <dd className="text-slate-400">Windows 10 or 11, x64 or ARM64. No admin rights.</dd>
+                <dt className="font-mono text-[11.5px] text-slate-500">Idle</dt>
+                <dd className="text-slate-400">About 24 MB of memory, 0% CPU while the dock sleeps.</dd>
+              </dl>
             </div>
-            <VaultCarousel current={wp} onPick={setWp} />
-          </GlassCard>
-        </Reveal>
-      </div>
-    </section>
-  );
-}
-
-function Captures() {
-  const [id, setId] = useState(CAPTURES[2].id);
-  const cur = CAPTURES.find((c) => c.id === id)!;
-  return (
-    <section id="captures" className="mx-auto mt-28 max-w-[1240px] scroll-mt-20 px-5">
-      <Reveal>
-        <p className="font-mono text-[12px] uppercase tracking-[0.14em] text-white/45">The real program</p>
-        <h2 className="mt-3 max-w-[720px] font-display text-[clamp(2rem,4.4vw,3.4rem)] font-extrabold leading-[1.02] tracking-[-0.035em]">Captured on Windows, not drawn.</h2>
-        <p className="mt-3 max-w-[560px] text-[14.5px] text-white/55">These frames are 1920×1080 captures of the shipping build from a Windows runner. The workspace above is a browser simulation of the same ideas.</p>
-      </Reveal>
-      <Reveal className="mt-8" delay={80}>
-        <div className="mb-4 flex flex-wrap gap-1.5" role="tablist" aria-label="Captures">
-          {CAPTURES.map((c) => (
-            <button key={c.id} role="tab" aria-selected={id === c.id} onClick={() => setId(c.id)} className={cx("h-9 rounded-full px-4 text-[13px] font-medium transition-colors", id === c.id ? "bg-white text-black" : "bg-white/[0.06] text-white/65 hover:bg-white/10 hover:text-white")}>{c.tab}</button>
-          ))}
-        </div>
-        <div className="overflow-hidden rounded-[22px] border border-white/10 bg-[#0b0c11] p-2 shadow-[0_50px_120px_-40px_rgba(0,0,0,.9)]">
-          <img key={cur.id} src={cur.src} alt={cur.text} className="flyout-in aspect-video w-full rounded-2xl object-cover" />
-        </div>
-        <p className="mt-3 text-[13px] text-white/50">{cur.text}</p>
-      </Reveal>
-    </section>
-  );
-}
-
-function Changes() {
-  const rows = [
-    ["quick-settings", "Wi-Fi and Bluetooth switch inline", "The tile toggles the radio, the chevron opens a picker in the same panel. Saved networks reconnect without a password."],
-    ["taskbar", "Close any window from its preview", "× on every card, or middle-click. The window in front keeps focus while you clear the rest."],
-    ["charging", "Glow Edge is the default", "Surge and the second preset are removed. Aurora is the second option; Pulse Halo and Prism Silk are quieter alternatives."],
-    ["settings", "Redesigned settings", "Search, seven sections, a live preview monitor, 52 px rows, one list of wallpapers."],
-    ["sliders", "Liquid-glass sliders", "Brightness and volume share one control that follows the wallpaper accent."],
-  ];
-  return (
-    <section id="changes" className="mx-auto mt-28 max-w-[1100px] scroll-mt-20 px-5">
-      <Reveal>
-        <p className="font-mono text-[12px] uppercase tracking-[0.14em] text-white/45">In this redesign</p>
-        <h2 className="mt-3 font-display text-[clamp(2rem,4vw,3rem)] font-extrabold leading-[1.02] tracking-[-0.035em]">Changelog highlights</h2>
-      </Reveal>
-      <div className="mt-8 divide-y divide-white/[0.08] border-y border-white/[0.08]">
-        {rows.map(([tag, t, d], i) => (
-          <Reveal key={tag} delay={i * 50}>
-            <div className="grid gap-2 py-5 md:grid-cols-[160px_1fr_1.4fr] md:gap-6">
-              <span className="font-mono text-[12px] text-[rgb(var(--wp-accent-rgb))]">{tag}</span>
-              <span className="text-[15px] font-semibold">{t}</span>
-              <span className="text-[13.5px] leading-relaxed text-white/55">{d}</span>
+            <div className="p-6 sm:p-8">
+              <a href={EXE_URL} className="flex h-11 items-center justify-center gap-2 rounded-full bg-white text-[14px] font-medium text-zinc-950 transition-colors hover:bg-zinc-200"><Ico n="download" size={16} /> Download .exe installer</a>
+              <ul className="mt-5 space-y-1">
+                {FILES.map((f) => {
+                  const m = META[f.name];
+                  return (
+                    <li key={f.name}>
+                      <a href={f.url} className="group -mx-2 flex items-center gap-3 rounded-lg px-2 py-2 transition-colors hover:bg-white/[0.04]">
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-[13.5px] font-medium text-slate-200">{f.kind} · {f.arch}</span>
+                          <span className={cx(MONO, "block truncate text-[11.5px] text-slate-500")}>{f.name}</span>
+                          {m?.sha && <span className={cx(MONO, "block truncate text-[10.5px] text-slate-600")} title={m.sha}>sha256 {m.sha.slice(0, 24)}…</span>}
+                        </span>
+                        {m?.size && <span className={cx(MONO, "text-[12px] text-slate-500")}>{m.size}</span>}
+                        <Ico n="arrowR" size={15} className="text-slate-600 transition-transform duration-200 group-hover:translate-x-0.5 group-hover:text-slate-300" />
+                      </a>
+                    </li>
+                  );
+                })}
+              </ul>
+              <div className="mt-5 flex flex-wrap gap-x-5 gap-y-1.5 border-t border-white/[0.07] pt-4 text-[12.5px] text-slate-400">
+                <a href={RELEASE_URL} className="underline decoration-white/20 underline-offset-4 hover:text-slate-50">Release notes</a>
+                <a href={SUMS_URL} className="underline decoration-white/20 underline-offset-4 hover:text-slate-50">SHA256SUMS.txt</a>
+                <a href={CAPTURES_URL} className="underline decoration-white/20 underline-offset-4 hover:text-slate-50">Windows captures</a>
+                <a href={REPO} className="underline decoration-white/20 underline-offset-4 hover:text-slate-50">GitHub</a>
+              </div>
             </div>
-          </Reveal>
-        ))}
-      </div>
-    </section>
-  );
-}
-
-function Download() {
-  return (
-    <section id="download" className="mx-auto mt-28 max-w-[1100px] scroll-mt-20 px-5">
-      <Reveal>
-        <GlassCard className="!p-8 md:!p-10">
-          <div className="flex flex-wrap items-end justify-between gap-4">
-            <div>
-              <p className="font-mono text-[12px] uppercase tracking-[0.14em] text-white/45">Pre-release</p>
-              <h2 className="mt-2 font-display text-[clamp(1.8rem,3.6vw,2.6rem)] font-extrabold tracking-[-0.03em]">Whirlpool {VERSION}</h2>
-              <p className="mt-2 max-w-[520px] text-[14px] text-white/55">Installers and portable zips for Windows 10 and 11. Each file lists its SHA-256 so you can check it before running.</p>
-            </div>
-            <a href={RELEASE_URL} className="text-[13px] text-white/60 underline decoration-white/20 underline-offset-4 hover:text-white">Release notes</a>
           </div>
-          <ul className="mt-8 grid gap-3 md:grid-cols-2">
-            {FILES.map((f) => (
-              <li key={f.name}>
-                <a href={f.url} className="group flex items-center gap-4 rounded-2xl border border-white/[0.08] bg-white/[0.03] p-4 transition-colors hover:bg-white/[0.07]">
-                  <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-white/[0.07]"><Ico n="download" size={18} /></span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-[14px] font-semibold">{f.kind} · {f.arch}</span>
-                    <span className="block truncate font-mono text-[11.5px] text-white/45">{f.name}</span>
-                    <span className="block truncate font-mono text-[10.5px] text-white/30" title={SUMS[f.name]}>sha256 {SUMS[f.name].slice(0, 20)}…</span>
-                  </span>
-                  <Ico n="arrowR" size={16} className="text-white/35 transition-transform duration-300 group-hover:translate-x-0.5 group-hover:text-white" />
-                </a>
-              </li>
-            ))}
-          </ul>
-          <a href={SUMS_URL} className="mt-5 inline-block text-[12.5px] text-white/50 underline decoration-white/20 underline-offset-4 hover:text-white">SHA256SUMS.txt</a>
-        </GlassCard>
+        </Card>
       </Reveal>
+      <p className="mt-10 pb-12 text-center text-[12px] text-slate-600">MIT licensed. Wallpapers are original artwork made for this project.</p>
     </section>
-  );
-}
-
-function Footer() {
-  return (
-    <footer className="mx-auto mt-28 max-w-[1240px] border-t border-white/[0.08] px-5 pb-12 pt-8">
-      <div className="flex flex-wrap items-center justify-between gap-4 text-[13px] text-white/50">
-        <span className="font-display text-[15px] font-extrabold text-white">Whirlpool</span>
-        <nav className="flex gap-6" aria-label="Footer">
-          <a className="hover:text-white" href={REPO}>GitHub</a>
-          <a className="hover:text-white" href={RELEASE_URL}>Releases</a>
-          <a className="hover:text-white" href="#/workspace">Workspace</a>
-        </nav>
-      </div>
-      <p className="mt-6 max-w-[760px] text-[12px] leading-relaxed text-white/35">
-        Wallpapers in the simulation are original generated artwork inspired by noir and comic-print city scenes. Captures show the real Windows build. Whirlpool is not affiliated with any film or comic franchise.
-      </p>
-    </footer>
   );
 }
 
 export function Showcase() {
-  const [wp, setWp] = useState("live-gotham");
-  const root = useRef<HTMLDivElement>(null);
-  useWallpaperPalette(wp, root, { primary: true });
-  useEffect(() => { window.scrollTo(0, 0); }, []);
+  const [ready, setReady] = useState(false);
+  useEffect(() => setReady(true), []);
   return (
-    <div ref={root} className="wp-root relative min-h-full overflow-x-clip bg-[#07080c] pb-8">
+    <div id="top" className={cx("relative min-h-full overflow-x-clip bg-[#090a0f]", ready && "ready")}>
       <Nav />
       <main>
-        <Hero wp={wp} setWp={setWp} />
-        <Specs />
-        <Bento wp={wp} setWp={setWp} />
-        <Captures />
-        <Changes />
-        <Download />
+        <Hero />
+        <Features />
+        <Release />
       </main>
-      <Footer />
     </div>
   );
 }

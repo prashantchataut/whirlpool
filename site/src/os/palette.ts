@@ -2,6 +2,32 @@ import { useEffect, useState, type RefObject } from "react";
 import { WP_BY_ID, type Palette, type RGB, type Wallpaper } from "./data";
 
 const cache = new Map<string, Palette>();
+const LS = "whirlpool-palette-v2:";
+
+/** Palettes are cached in localStorage so a theme that was sampled once applies in 0 ms on every later visit. */
+function readStored(id: string): Palette | undefined {
+  try {
+    const raw = localStorage.getItem(LS + id);
+    if (!raw) return undefined;
+    const p = JSON.parse(raw) as Palette;
+    return p?.tint?.length === 3 && p.accent?.length === 3 && p.glow?.length === 3 ? p : undefined;
+  } catch {
+    return undefined;
+  }
+}
+function remember(id: string, p: Palette) {
+  cache.set(id, p);
+  try {
+    localStorage.setItem(LS + id, JSON.stringify(p));
+  } catch {
+    /* storage may be blocked */
+  }
+}
+function recall(id: string): Palette | undefined {
+  const hit = cache.get(id) ?? readStored(id);
+  if (hit && !cache.has(id)) cache.set(id, hit);
+  return hit;
+}
 const NEUTRAL: Palette = { tint: [20, 22, 30], accent: [130, 170, 255], glow: [130, 170, 255] };
 
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
@@ -28,7 +54,7 @@ const lum = ([r, g, b]: RGB) => {
 
 /** Reads a picture on an offscreen canvas and returns a surface tint, a vibrant accent and a glow colour. */
 export function samplePalette(wp: Wallpaper): Promise<Palette> {
-  const hit = cache.get(wp.id);
+  const hit = recall(wp.id);
   if (hit) return Promise.resolve(hit);
   if (!wp.img) {
     cache.set(wp.id, wp.palette);
@@ -57,11 +83,11 @@ export function samplePalette(wp: Wallpaper): Promise<Palette> {
         }
         const n = px.length / 4;
         const [th, ts] = rgbToHsl([R / n, G / n, B / n]);
-        const tint = hslToRgb(th, clamp(ts, 0.28, 0.55), clamp(0.12, 0.08, 0.16));
+        const sampled = hslToRgb(th, clamp(ts, 0.28, 0.55), clamp(0.12, 0.08, 0.16));
         const total = bins.reduce((a, b) => a + b, 0);
         let best = bins.indexOf(Math.max(...bins));
         if (total < 8) {
-          cache.set(wp.id, wp.palette);
+          remember(wp.id, wp.palette);
           return resolve(wp.palette);
         }
         const hue1 = binSum[best] / (bins[best] || 1);
@@ -71,10 +97,13 @@ export function samplePalette(wp: Wallpaper): Promise<Palette> {
           if (d >= 3 && bins[i] > sv) { sv = bins[i]; second = i; }
         }
         const hue2 = second >= 0 && sv > bins[best] * 0.2 ? binSum[second] / bins[second] : hue1 + 28;
-        const accent = hslToRgb(hue1, 0.78, 0.64);
-        const glow = hslToRgb(hue2, 0.85, 0.6);
+        // The curated accent and glow are authoritative (a soft blossom pink must not turn into the picture's
+        // most saturated coral); the picture contributes the surface tint, blended with the curated one.
+        const accent = wp.palette ? wp.palette.accent : hslToRgb(hue1, 0.78, 0.64);
+        const glow = wp.palette ? wp.palette.glow : hslToRgb(hue2, 0.85, 0.6);
+        const tint = wp.palette ? (sampled.map((v, i) => Math.round(v * 0.5 + wp.palette.tint[i] * 0.5)) as RGB) : sampled;
         const p = { tint, accent, glow };
-        cache.set(wp.id, p);
+        remember(wp.id, p);
         resolve(p);
       } catch {
         resolve(wp.palette);
@@ -85,7 +114,7 @@ export function samplePalette(wp: Wallpaper): Promise<Palette> {
   });
 }
 
-export const paletteOf = (id: string): Palette => cache.get(id) ?? WP_BY_ID[id]?.palette ?? NEUTRAL;
+export const paletteOf = (id: string): Palette => recall(id) ?? WP_BY_ID[id]?.palette ?? NEUTRAL;
 
 const ALPHA = { subtle: 0.5, balanced: 0.62, vivid: 0.78 } as const;
 
@@ -113,7 +142,7 @@ export function useWallpaperPalette(
     let live = true;
     const wp = WP_BY_ID[wpId];
     if (!wp) return;
-    setPal(cache.get(wpId) ?? wp.palette);
+    setPal(recall(wpId) ?? wp.palette);
     samplePalette(wp).then((p) => live && setPal(p));
     return () => {
       live = false;
@@ -125,4 +154,21 @@ export function useWallpaperPalette(
     if (primary) applyPalette(document.documentElement, eff, glass);
   }, [eff, glass, ref, primary]);
   return eff;
+}
+
+/** Number of wallpaper palettes stored in localStorage (for the Performance page). */
+export function storedPaletteCount(): number {
+  try {
+    return Object.keys(localStorage).filter((k) => k.startsWith(LS)).length;
+  } catch {
+    return 0;
+  }
+}
+export function clearPaletteCache() {
+  cache.clear();
+  try {
+    Object.keys(localStorage).filter((k) => k.startsWith(LS)).forEach((k) => localStorage.removeItem(k));
+  } catch {
+    /* ignore */
+  }
 }

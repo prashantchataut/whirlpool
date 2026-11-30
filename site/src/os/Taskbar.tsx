@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { APP_META, type AppId } from "./data";
+import { APP_META, BATTERY, type AppId } from "./data";
 import { AppGlyph, AppView, appTitle } from "./apps";
 import { Ico } from "./Icons";
 import { useOS, type Win } from "./store";
@@ -218,7 +218,7 @@ export function Taskbar() {
           <Ico n={s.wifi.on && s.wifi.connected ? "wifi" : "wifiOff"} size={16} />
           <Ico n={s.bt.on ? "bluetooth" : "wifiOff"} size={16} className={s.bt.on ? "" : "hidden"} />
           <Ico n={s.muted || s.volume === 0 ? "vol0" : s.volume < 50 ? "vol1" : "vol2"} size={16} />
-          <span className="flex items-center gap-1 text-[12px]"><Ico n={s.charging ? "bolt" : "battery"} size={16} /><span className="tnum">82%</span></span>
+          <span className="flex items-center gap-1 text-[12px]"><Ico n={s.charging ? "bolt" : "battery"} size={16} /><span className="tnum">{BATTERY}%</span></span>
           <Clock />
         </button>
       </div>

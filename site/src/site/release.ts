@@ -1,12 +1,16 @@
-// Release facts copied from the repository's site/src/lib/release.ts. Every link names its tag
-// because GitHub's "latest" skips pre-releases.
-export const VERSION = "4.2.0-rc9";
+// Release facts. Every link names its tag because GitHub's "latest" skips pre-releases, and this
+// version is published as a pre-release (see AGENTS.md, Rule 7).
+export const VERSION = "4.2.0-rc11";
 export const TAG = `v${VERSION}`;
 const BASE = `https://github.com/prashantchataut/whirlpool/releases/download/${TAG}`;
 
 export const REPO = "https://github.com/prashantchataut/whirlpool";
 export const RELEASE_URL = `${REPO}/releases/tag/${TAG}`;
 export const SUMS_URL = `${BASE}/SHA256SUMS.txt`;
+export const CAPTURES_URL = `${REPO}/tree/main/docs/captures`;
+
+/** Direct download of the x64 installer. */
+export const EXE_URL = `${BASE}/Whirlpool-Setup.exe`;
 
 export const FILES = [
   { arch: "x64", kind: "Installer", name: "Whirlpool-Setup.exe", url: `${BASE}/Whirlpool-Setup.exe` },
@@ -15,9 +19,5 @@ export const FILES = [
   { arch: "ARM64", kind: "Portable", name: "Whirlpool-arm64.zip", url: `${BASE}/Whirlpool-arm64.zip` },
 ] as const;
 
-export const SUMS: Record<string, string> = {
-  "Whirlpool-Setup.exe": "88e27d24340489bb87e86a36319db89b63e583c57477395a60cd87dda8661d74",
-  "Whirlpool-Setup-arm64.exe": "b0c2d907e28913555b5cc994f01deee363e6526444f9aad0bbae2921a040ac07",
-  "Whirlpool-x64.zip": "4ee50c12f03789fc4b4bebdba7d1266b8c1d1e7d25ec3f17b1b187c3afe8d803",
-  "Whirlpool-arm64.zip": "915a7e3030a8cbda143fd8d61449004acefc5acf0abb38b5030507900ba65ab4",
-};
+/** SHA-256 and size of each asset, copied from the published release's SHA256SUMS.txt and asset list. */
+export const META: Record<string, { sha: string; size: string }> = {};

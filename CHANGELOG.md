@@ -13,6 +13,7 @@ copia la sección de la versión que se publica a la release de GitHub.
 - Shorter wording for the lyrics hint and privacy line.
 - Wallpaper studio check: a workflow applies a real 4K picture from 4kwallpapers.com through the studio on a Windows runner and reads the wallpaper back. No screenshot is taken or published.
 - Captures: dock pinned with real apps, desktop clock on, `docs/captures/session14/`.
+- Website and browser workspace (not the Windows program): rebuilt site with a live playground, a Dynamic Island (charging with Glow Edge or Aurora, Wi-Fi, Bluetooth, volume, brightness, focus, media and a drop shelf), five calm wallpapers (Sakura Serenity, Shinkai Twilight, Ghibli Summer Meadow, Kyoto Torii Mist, Frosted Zen) in place of the noir and comic set, cached wallpaper palettes, and a low power mode that pauses live wallpapers.
 
 ## 4.2.0-rc10
 

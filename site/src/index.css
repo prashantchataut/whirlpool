@@ -1,11 +1,11 @@
 @import "tailwindcss";
 
 @theme {
-  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-  --font-display: "Plus Jakarta Sans", "Inter", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, "Cascadia Mono", monospace;
-  --color-obsidian: #07080c;
-  --color-obsidian-2: #0c0e14;
+  --font-sans: "Inter Variable", "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: "Inter Variable", "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, "Cascadia Mono", monospace;
+  --color-obsidian: #090a0f;
+  --color-card: #12141c;
   --ease-spring: cubic-bezier(0.32, 1.28, 0.5, 1);
   --ease-out-expo: cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -16,13 +16,13 @@ body,
   height: 100%;
 }
 html {
-  background: #07080c;
+  background: #090a0f;
   scroll-behavior: smooth;
 }
 body {
   margin: 0;
-  background: #07080c;
-  color: #eef0f6;
+  background: #090a0f;
+  color: #94a3b8;
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
@@ -222,6 +222,70 @@ p {
   }
 }
 
+/* Dynamic Island: content cross-fade, visualizer, Wi-Fi wave, charging fill. All transform / opacity. */
+@keyframes isl-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes isl-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+@keyframes isl-bar {
+  from {
+    transform: scaleY(0.22);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+@keyframes isl-wave {
+  0%,
+  100% {
+    opacity: 0.25;
+  }
+  40% {
+    opacity: 1;
+  }
+}
+@keyframes isl-pulse {
+  0%,
+  100% {
+    opacity: 0.45;
+    transform: scale(0.9);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.15);
+  }
+}
+@keyframes isl-ring {
+  from {
+    opacity: 0.9;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.28);
+  }
+}
+@keyframes isl-fill {
+  from {
+    transform: scaleX(0);
+  }
+}
+
 /* Site scroll choreography */
 .reveal {
   opacity: 0;
@@ -267,6 +331,10 @@ p {
   .flyout-in,
   .row-in {
     animation: none;
+  }
+  [data-island] * {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
   }
 }
 

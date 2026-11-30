@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { APP_META, EFFECTS, NETWORKS, WALLPAPERS, WP_BY_ID, type AppId, type EffectId } from "./data";
+import { VERSION } from "../site/release";
 import { Ico } from "./Icons";
 import { SettingsApp } from "./Settings";
 import { useOS, type Win } from "./store";
@@ -109,7 +110,7 @@ function TerminalApp({ w, preview }: { w: Win; preview?: boolean }) {
         else if (e) { a.setEffect(e.id as EffectId); out = [`charging effect -> ${e.name}`]; } else out = [`unknown effect: ${arg}`];
         break;
       }
-      case "neofetch": out = ["whirlpool 4.2.0-rc9", "shell   dock + menu bar", "glass   chameleon", `effect  ${EFFECTS.find((x) => x.id === s.effect)!.name}`]; break;
+      case "neofetch": out = [`whirlpool ${VERSION}`, "shell   dock + menu bar", "glass   chameleon", `effect  ${EFFECTS.find((x) => x.id === s.effect)!.name}`]; break;
       case "clear": a.setData(w.id, { lines: [] }); return;
       case "exit": a.close(w.id); return;
       default: out = [`${c}: command not found`];

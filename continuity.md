@@ -13,6 +13,19 @@ A standalone dock and menu bar for Windows 10/11. Two native Rust executables, n
 - `crates/whirlpool-config`: settings schema and persistence (`%APPDATA%\Whirlpool\config.json`)
 - `site/`: the website (Vite + React + Tailwind), deployed to GitHub Pages
 
+## Session 15 (main, pre-release 4.2.0-rc11)
+
+The directive for this session described a desktop app with CSS springs. The Windows program is native Rust and cannot be compiled in the sandbox (no Windows target, Rule 3), so the Dynamic Island, wallpapers, quick settings and Settings work was done in the web workspace in `site/` and nothing native was touched. The `.exe` in the release is the CI build of the Rust code at the tag; this session changed no Rust. Details are in `site/CONTINUITY.md`.
+
+| Area | Change | Where |
+| --- | --- | --- |
+| Island | `Island.tsx`: spring (stiffness 380, damping 28), queue + `triggerIslandNotification`, charging (Glow Edge / Aurora), Wi-Fi, Bluetooth, HUD, media + shelf | `site/src/os/{Island,store}.tsx` |
+| Wallpapers | Five original pictures/gradients, three canvas live layers (petals, stars + comet, meadow) | `site/src/os/{data.ts,Live.tsx}`, `site/src/assets/wp/` |
+| Performance | Low power mode, rAF stopped when hidden/off-screen, palette cache in localStorage | `site/src/os/{palette.ts,Live.tsx,Settings.tsx}` |
+| Site | Four sections, no gradients, Inter + JetBrains Mono, live playground | `site/src/site/` |
+
+Version note: the directive named `v2.5.0`, which would sort below every `4.x` tag and break the updater's ordering, so the release is the next real tag, `v4.2.0-rc11` (already in CHANGELOG), published as a pre-release by the tag workflow. Links on the site name the tag because `releases/latest` skips pre-releases. A personal access token was pasted into the chat again: revoke it.
+
 ## Session 13 (main, pre-release 4.2.0-rc10)
 
 Capture staging is now `scripts/showcase.ps1` + `scripts/stage-media.ps1` (WinRT media session, run with Windows PowerShell 5.1, cover drawn at run time). 4kwallpapers.com pictures cannot be used in public captures (403 from hosted runners and a personal-use-only policy); do not add them to the repository. Next, ranked: desktop clock widget layer, island progress bar, spectrum bars (loopback tap), file shelf capture with real files, signed installers. A personal access token was pasted into the chat again this session: revoke it.

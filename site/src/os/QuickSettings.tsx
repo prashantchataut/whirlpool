@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { BT_DEVICES, DISCOVERABLE, EFFECTS, NETWORKS, type BtDevice, type BtKind } from "./data";
+import { BATTERY, BT_DEVICES, DISCOVERABLE, EFFECTS, NETWORKS, type BtDevice, type BtKind } from "./data";
 import { Ico, SignalBars, Spinner } from "./Icons";
 import { LiquidSlider } from "./LiquidSlider";
 import { useOS } from "./store";
@@ -222,7 +222,7 @@ function MainPage() {
         <div className="flex items-center gap-2 text-[13px]">
           <span className="flex h-8 items-center gap-1.5 rounded-full bg-white/[0.08] pl-2.5 pr-3 font-medium">
             <Ico n={s.charging ? "bolt" : "battery"} size={15} className={s.charging ? "text-[rgb(var(--wp-accent-rgb))]" : ""} />
-            <span className="tnum">82%</span>
+            <span className="tnum">{BATTERY}%</span>
             <span className="text-white/50">{s.charging ? "Charging" : "On battery"}</span>
           </span>
         </div>
