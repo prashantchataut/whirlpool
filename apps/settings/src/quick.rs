@@ -8,6 +8,7 @@
 
 use std::{
     env,
+    process::Command,
     sync::mpsc::{self, Receiver},
     thread,
     time::{Duration, Instant},
@@ -31,6 +32,7 @@ use windows::{
 use crate::{
     chrome,
     design::{self, Backdrop, Direction},
+    devices::{self, Device, Network},
     icons::{self, Icon},
     ui::{self, Palette},
 };
@@ -253,7 +255,28 @@ impl Look {
     }
 }
 
+/// The inline page a split-pill tile opens in place of the tile grid.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Page {
+    Wifi,
+    Bluetooth,
+}
+
+/// What a worker thread hands back to the picker.
+enum Picked {
+    Networks(Vec<Network>),
+    Devices(Vec<Device>),
+    /// Left a network; the list is read again.
+    Joined(bool),
+}
+
 pub struct Quick {
+    page: Option<Page>,
+    networks: Vec<Network>,
+    devices: Vec<Device>,
+    loading: bool,
+    picker_rx: Receiver<Picked>,
+    picker_tx: mpsc::Sender<Picked>,
     radios: Radios,
     radios_rx: Receiver<Radios>,
     radios_tx: mpsc::Sender<Radios>,
@@ -275,6 +298,7 @@ pub struct Quick {
 impl Quick {
     fn new(ctx: &egui::Context, tiles: Vec<TileSpec>, backdrop: Backdrop) -> Self {
         let (radios_tx, radios_rx) = mpsc::channel();
+        let (picker_tx, picker_rx) = mpsc::channel();
         {
             let (tx, ctx) = (radios_tx.clone(), ctx.clone());
             thread::spawn(move || {
@@ -303,6 +327,12 @@ impl Quick {
             .and_then(AudioWatch::volume)
             .map_or((0.5, false), |v| (f32::from(v.percent) / 100.0, v.muted));
         Self {
+            page: None,
+            networks: Vec::new(),
+            devices: Vec::new(),
+            loading: false,
+            picker_rx,
+            picker_tx,
             radios: Radios::default(),
             radios_rx,
             radios_tx,
@@ -339,37 +369,39 @@ impl Quick {
         };
         match kind {
             TileKind::Wifi => {
-                if tile(
-                    ui,
-                    look,
-                    rect,
-                    Icon::Wifi,
-                    "Wi-Fi",
-                    state_text(self.radios.wifi),
-                    self.radios.wifi == Some(true),
-                )
-                .clicked()
-                    && let Some(on) = self.radios.wifi
-                {
-                    self.radios.wifi = Some(!on);
-                    self.toggle(&[RadioKind::WiFi], !on, ctx);
+                let on = self.radios.wifi == Some(true);
+                let sub = if on {
+                    "Choose a network"
+                } else {
+                    state_text(self.radios.wifi)
+                };
+                let response = tile(ui, look, rect, Icon::Wifi, "Wi-Fi", sub, on);
+                split_pill_chevron(ui, look, rect, on);
+                if response.clicked() {
+                    if clicked_chevron(&response, rect) {
+                        self.open_page(Page::Wifi, ctx);
+                    } else if let Some(on) = self.radios.wifi {
+                        self.radios.wifi = Some(!on);
+                        self.toggle(&[RadioKind::WiFi], !on, ctx);
+                    }
                 }
             }
             TileKind::Bluetooth => {
-                if tile(
-                    ui,
-                    look,
-                    rect,
-                    Icon::Bluetooth,
-                    "Bluetooth",
-                    state_text(self.radios.bluetooth),
-                    self.radios.bluetooth == Some(true),
-                )
-                .clicked()
-                    && let Some(on) = self.radios.bluetooth
-                {
-                    self.radios.bluetooth = Some(!on);
-                    self.toggle(&[RadioKind::Bluetooth], !on, ctx);
+                let on = self.radios.bluetooth == Some(true);
+                let sub = if on {
+                    "Choose a device"
+                } else {
+                    state_text(self.radios.bluetooth)
+                };
+                let response = tile(ui, look, rect, Icon::Bluetooth, "Bluetooth", sub, on);
+                split_pill_chevron(ui, look, rect, on);
+                if response.clicked() {
+                    if clicked_chevron(&response, rect) {
+                        self.open_page(Page::Bluetooth, ctx);
+                    } else if let Some(on) = self.radios.bluetooth {
+                        self.radios.bluetooth = Some(!on);
+                        self.toggle(&[RadioKind::Bluetooth], !on, ctx);
+                    }
                 }
             }
             TileKind::Airplane => {
@@ -493,6 +525,187 @@ impl Quick {
                         thread::sleep(Duration::from_millis(220));
                         launcher::open_sound();
                     });
+                }
+            }
+        }
+    }
+
+    /// Opens the inline Wi-Fi or Bluetooth page and reads its list on a worker thread.
+    fn open_page(&mut self, page: Page, ctx: &egui::Context) {
+        self.page = Some(page);
+        self.loading = true;
+        let (tx, ctx) = (self.picker_tx.clone(), ctx.clone());
+        thread::spawn(move || {
+            let _ = tx.send(match page {
+                Page::Wifi => Picked::Networks(devices::networks()),
+                Page::Bluetooth => Picked::Devices(devices::devices()),
+            });
+            ctx.request_repaint();
+        });
+    }
+
+    /// Joins a network, shows the Wi-Fi HUD on success, and reads the list again.
+    fn join(&mut self, network: &Network, ctx: &egui::Context) {
+        self.loading = true;
+        let (tx, ctx, ssid, bars) = (
+            self.picker_tx.clone(),
+            ctx.clone(),
+            network.ssid.clone(),
+            network.bars,
+        );
+        thread::spawn(move || {
+            let joined = devices::connect(&ssid);
+            if joined {
+                show_hud("wifi", i32::from(bars.clamp(1, 4)));
+            }
+            let _ = tx.send(Picked::Joined(joined));
+            let _ = tx.send(Picked::Networks(devices::networks()));
+            ctx.request_repaint();
+        });
+    }
+
+    /// Reaches a paired device, shows the Bluetooth HUD when it connected, and reads the list again.
+    fn reach(&mut self, device: &Device, ctx: &egui::Context) {
+        self.loading = true;
+        let (tx, ctx, id) = (self.picker_tx.clone(), ctx.clone(), device.id.clone());
+        thread::spawn(move || {
+            if devices::wake(&id) {
+                show_hud("bluetooth", 1);
+            }
+            let _ = tx.send(Picked::Devices(devices::devices()));
+            ctx.request_repaint();
+        });
+    }
+
+    /// The inline page: a header with a back arrow, then one row per network or device, drawn
+    /// over the area the tile grid takes.
+    fn page_view(&mut self, ui: &mut Ui, look: &Look, area: Rect, page: Page, ctx: &egui::Context) {
+        let painter = ui.painter().clone();
+        let head = Rect::from_min_size(area.min, vec2(area.width(), 30.0));
+        let back = ui
+            .interact(head, ui.make_persistent_id("page-back"), Sense::click())
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        painter.text(
+            pos2(head.left() + 8.0, head.center().y),
+            Align2::LEFT_CENTER,
+            "‹",
+            ui::heading(20.0),
+            look.text,
+        );
+        painter.text(
+            pos2(head.left() + 28.0, head.center().y),
+            Align2::LEFT_CENTER,
+            match page {
+                Page::Wifi => "Wi-Fi networks",
+                Page::Bluetooth => "Bluetooth devices",
+            },
+            ui::heading(13.0),
+            look.text,
+        );
+        if self.loading {
+            painter.text(
+                pos2(head.right() - 8.0, head.center().y),
+                Align2::RIGHT_CENTER,
+                "Scanning…",
+                FontId::proportional(11.0),
+                look.muted,
+            );
+        }
+        if back.clicked() {
+            self.page = None;
+            return;
+        }
+        let row_h = 34.0;
+        let rows = (((area.height() - 34.0) / (row_h + 2.0)) as usize).max(1);
+        let count = match page {
+            Page::Wifi => self.networks.len(),
+            Page::Bluetooth => self.devices.len(),
+        };
+        if count == 0 && !self.loading {
+            painter.text(
+                pos2(area.center().x, area.top() + 56.0),
+                Align2::CENTER_CENTER,
+                match page {
+                    Page::Wifi => "No networks in range",
+                    Page::Bluetooth => "No paired devices",
+                },
+                FontId::proportional(12.0),
+                look.muted,
+            );
+        }
+        for index in 0..count.min(rows) {
+            let row = Rect::from_min_size(
+                pos2(
+                    area.left(),
+                    area.top() + 34.0 + index as f32 * (row_h + 2.0),
+                ),
+                vec2(area.width(), row_h),
+            );
+            let (name, sub, active) = match page {
+                Page::Wifi => {
+                    let n = &self.networks[index];
+                    (
+                        n.ssid.clone(),
+                        format!(
+                            "{}{}",
+                            if n.connected { "Connected, " } else { "" },
+                            if n.secure { "secured" } else { "open" }
+                        ),
+                        n.connected,
+                    )
+                }
+                Page::Bluetooth => {
+                    let d = &self.devices[index];
+                    (
+                        d.name.clone(),
+                        if d.connected { "Connected" } else { "Paired" }.to_string(),
+                        d.connected,
+                    )
+                }
+            };
+            let response = ui
+                .interact(
+                    row,
+                    ui.make_persistent_id(("page-row", index)),
+                    Sense::click(),
+                )
+                .on_hover_cursor(egui::CursorIcon::PointingHand);
+            let fill = if active {
+                look.accent
+            } else if response.hovered() {
+                Color32::from_white_alpha(28)
+            } else {
+                Color32::from_white_alpha(14)
+            };
+            painter.rect_filled(row, CornerRadius::same(8), fill);
+            let ink = if active { look.on_accent } else { look.text };
+            painter.text(
+                pos2(row.left() + 12.0, row.center().y - 7.0),
+                Align2::LEFT_CENTER,
+                name,
+                ui::heading(12.5),
+                ink,
+            );
+            painter.text(
+                pos2(row.left() + 12.0, row.center().y + 8.0),
+                Align2::LEFT_CENTER,
+                sub,
+                FontId::proportional(11.0),
+                if active { look.on_accent } else { look.muted },
+            );
+            if let Page::Wifi = page {
+                signal_bars(&painter, row, self.networks[index].bars, ink);
+            }
+            if response.clicked() && !self.loading && !active {
+                match page {
+                    Page::Wifi => {
+                        let network = self.networks[index].clone();
+                        self.join(&network, ctx);
+                    }
+                    Page::Bluetooth => {
+                        let device = self.devices[index].clone();
+                        self.reach(&device, ctx);
+                    }
                 }
             }
         }
@@ -924,6 +1137,64 @@ fn tile(
     response
 }
 
+/// Shows the dock's Wi-Fi or Bluetooth HUD (`whirlpool --hud wifi 3`).
+fn show_hud(kind: &str, value: i32) {
+    if let Ok(exe) = env::current_exe() {
+        let _ = Command::new(exe)
+            .args(["--hud", kind, &value.to_string()])
+            .spawn();
+    }
+}
+
+/// Width of the chevron zone that makes a tile a split pill.
+const CHEVRON_W: f32 = 34.0;
+
+/// The right edge of a Wi-Fi or Bluetooth tile: a hairline and a chevron that opens its page.
+fn split_pill_chevron(ui: &Ui, look: &Look, rect: Rect, on: bool) {
+    let ink = if on { look.on_accent } else { look.text };
+    let painter = ui.painter();
+    let x = rect.right() - CHEVRON_W;
+    painter.line_segment(
+        [pos2(x, rect.top() + 10.0), pos2(x, rect.bottom() - 10.0)],
+        Stroke::new(1.0, ink.gamma_multiply(0.28)),
+    );
+    painter.text(
+        pos2(x + CHEVRON_W / 2.0, rect.center().y),
+        Align2::CENTER_CENTER,
+        "›",
+        ui::heading(18.0),
+        ink,
+    );
+}
+
+/// True when the click that `response` reports landed in the chevron zone of `rect`.
+fn clicked_chevron(response: &Response, rect: Rect) -> bool {
+    response
+        .interact_pointer_pos()
+        .is_some_and(|point| point.x > rect.right() - CHEVRON_W)
+}
+
+/// Four rising bars on the right of a network row; the ones past `bars` are dim.
+fn signal_bars(painter: &egui::Painter, row: Rect, bars: u8, ink: Color32) {
+    for step in 0..4u8 {
+        let height = 4.0 + f32::from(step) * 3.0;
+        let x = row.right() - 14.0 - f32::from(3 - step) * 5.0;
+        let bar = Rect::from_min_max(
+            pos2(x - 2.0, row.center().y + 7.0 - height),
+            pos2(x + 1.0, row.center().y + 7.0),
+        );
+        painter.rect_filled(
+            bar,
+            CornerRadius::same(1),
+            if step < bars {
+                ink
+            } else {
+                ink.gamma_multiply(0.3)
+            },
+        );
+    }
+}
+
 fn state_text(state: Option<bool>) -> &'static str {
     match state {
         Some(true) => "On",
@@ -1030,6 +1301,19 @@ impl eframe::App for Quick {
         if let Ok(radios) = self.radios_rx.try_recv() {
             self.radios = radios;
         }
+        while let Ok(picked) = self.picker_rx.try_recv() {
+            match picked {
+                Picked::Networks(list) => {
+                    self.networks = list;
+                    self.loading = false;
+                }
+                Picked::Devices(list) => {
+                    self.devices = list;
+                    self.loading = false;
+                }
+                Picked::Joined(_) => {}
+            }
+        }
         if let Ok(profile) = self.wallpaper_rx.try_recv() {
             self.profile = profile;
         }
@@ -1132,7 +1416,20 @@ impl eframe::App for Quick {
             && self.radios.bluetooth != Some(true)
             && (self.radios.wifi.is_some() || self.radios.bluetooth.is_some());
         let spans: Vec<usize> = self.tiles.iter().map(|t| t.span()).collect();
+        let grid_area = Rect::from_min_size(
+            full.min + vec2(PAD, PAD),
+            vec2(
+                full.width() - 2.0 * PAD,
+                grid_height(tiles::rows(&spans), look.dir),
+            ),
+        );
         for slot in tiles::pack(&spans) {
+            if let Some(page) = self.page {
+                if slot.index == 0 {
+                    self.page_view(ui, &look, grid_area, page, &ctx);
+                }
+                continue;
+            }
             let kind = self.tiles[slot.index].kind;
             let (x, y, w, h) = tiles::slot_rect(&slot, tile_w, tile_h, GAP);
             let rect = Rect::from_min_size(full.min + vec2(PAD + x, PAD + y), vec2(w, h));
