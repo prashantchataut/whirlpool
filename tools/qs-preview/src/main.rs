@@ -5,6 +5,8 @@
 //! injected as pointer events, so what the panel does with them is what a user would see.
 #![allow(dead_code, clippy::all)]
 
+#[path = "../../../apps/settings/src/banner.rs"]
+mod banner;
 #[path = "../../../apps/settings/src/design.rs"]
 mod design;
 #[path = "../../../apps/settings/src/icons.rs"]
@@ -58,6 +60,9 @@ struct App {
     out: String,
     log: Vec<String>,
     slot: Arc<std::sync::Mutex<Option<Arc<egui::ColorImage>>>>,
+    scene: Option<String>,
+    banner: banner::Banner,
+    hud: Option<egui::TextureHandle>,
 }
 
 impl App {
@@ -67,6 +72,298 @@ impl App {
             pos2(W - qs_view::WIDTH - 12.0, H - 52.0 - 8.0 - h),
             vec2(qs_view::WIDTH, h),
         )
+    }
+}
+
+impl App {
+    /// The v4.5 scenes: the HUD pill, each Dynamic Island state, the bottom bar with quick settings
+    /// open, and the main settings layout. Fixtures here (titles, names) exist only in this tool.
+    fn draw_scene(&mut self, ui: &mut egui::Ui, scene: &str) {
+        use whirlpool_core::{dynisland::Glow, hudpill, livewall::Kind};
+        let ctx = ui.ctx().clone();
+        let full = Rect::from_min_size(pos2(0.0, 0.0), vec2(W, H));
+        let painter = ui.painter().clone();
+        let accent = [0xe2, 0xc1, 0xcd];
+        painter.image(
+            self.wall.id(),
+            full,
+            Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+            Color32::WHITE,
+        );
+        let mut capture_at = 40;
+        match scene {
+            "hud" => {
+                if self.hud.is_none() {
+                    let make = |name: &str, pill: hudpill::Pill| {
+                        let (w, h, bgra) = hudpill::paint(&pill, 2.0);
+                        let rgba: Vec<u8> = bgra
+                            .chunks_exact(4)
+                            .flat_map(|p| [p[2], p[1], p[0], p[3]])
+                            .collect();
+                        ctx.load_texture(
+                            name,
+                            egui::ColorImage::from_rgba_premultiplied(
+                                [w as usize, h as usize],
+                                &rgba,
+                            ),
+                            egui::TextureOptions::LINEAR,
+                        )
+                    };
+                    self.hud = Some(make(
+                        "hud-volume",
+                        hudpill::Pill {
+                            fraction: 0.48,
+                            glyph: hudpill::Glyph::Speaker {
+                                steps: 2,
+                                muted: false,
+                            },
+                            accent,
+                        },
+                    ));
+                    let sun = make(
+                        "hud-sun",
+                        hudpill::Pill {
+                            fraction: 0.72,
+                            glyph: hudpill::Glyph::Sun,
+                            accent,
+                        },
+                    );
+                    ctx.data_mut(|d| d.insert_temp(egui::Id::new("sun"), sun));
+                }
+                let sun: Option<egui::TextureHandle> =
+                    ctx.data(|d| d.get_temp(egui::Id::new("sun")));
+                let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+                for (tex, y) in [(self.hud.as_ref(), 330.0), (sun.as_ref(), 450.0)] {
+                    if let Some(tex) = tex {
+                        let size = tex.size_vec2();
+                        painter.image(
+                            tex.id(),
+                            Rect::from_center_size(pos2(W / 2.0, y), size),
+                            uv,
+                            Color32::WHITE,
+                        );
+                    }
+                }
+            }
+            s if s.starts_with("island-") || s == "bar" || s.starts_with("live-") => {
+                if self.frame == 0 {
+                    match s {
+                        "island-charging" => self.banner.set_charging(true),
+                        "island-aurora" => {
+                            self.banner.island.glow = Glow::Aurora;
+                            self.banner.set_charging(true);
+                        }
+                        "island-wifi" => self.banner.test_notice(Some("Home_5G_Ultra")),
+                        "island-bt" => {
+                            self.banner.test_notice(None);
+                            self.banner.test_notice(None);
+                        }
+                        "island-expanded" => {
+                            let info = &mut self.banner.island.info;
+                            info.playing = true;
+                            info.title = "Midnight Drive".into();
+                            info.artist = "Whirlpool Sessions".into();
+                            info.progress = 0.42;
+                            info.wifi_bars = 4;
+                            self.banner.island.toggle_expanded();
+                        }
+                        _ => {}
+                    }
+                }
+                if s == "island-expanded" {
+                    let t = ctx.input(|i| i.time) as f32;
+                    self.banner.island.info.levels =
+                        std::array::from_fn(|i| 0.5 + 0.45 * (t * 5.0 + i as f32 * 1.7).sin());
+                }
+                if s.starts_with("island-") && s != "island-idle" {
+                    capture_at = 24;
+                }
+                let live = match s {
+                    "live-sakura" => Some(Kind::Sakura),
+                    "live-kyoto" => Some(Kind::Kyoto),
+                    _ => None,
+                };
+                let area = Rect::from_center_size(full.center(), vec2(1280.0, 720.0));
+                let wall = self.wall.clone();
+                ui.scope_builder(egui::UiBuilder::new().max_rect(area), |ui| {
+                    self.banner.show(
+                        ui,
+                        &banner::Scene {
+                            wallpaper: Some(&wall),
+                            live,
+                            accent,
+                            ssid: None,
+                            battery: Some(88),
+                            quick_open: s == "bar",
+                            controls: false,
+                            max_width: 1280.0,
+                        },
+                    );
+                });
+            }
+            "settings" => {
+                let palette = ui::Palette::for_mode(true);
+                painter.rect_filled(full, CornerRadius::ZERO, palette.window);
+                let side = Rect::from_min_max(pos2(0.0, 0.0), pos2(220.0, H));
+                painter.rect_filled(side, CornerRadius::ZERO, palette.sidebar);
+                painter.line_segment(
+                    [side.right_top(), side.right_bottom()],
+                    Stroke::new(1.0, palette.border),
+                );
+                painter.text(
+                    pos2(20.0, 34.0),
+                    egui::Align2::LEFT_CENTER,
+                    "Whirlpool",
+                    ui::heading(18.0),
+                    palette.text,
+                );
+                let badge = Rect::from_min_size(pos2(118.0, 25.0), vec2(34.0, 18.0));
+                painter.rect_filled(badge, CornerRadius::same(9), ui::ACCENT);
+                painter.text(
+                    badge.center(),
+                    egui::Align2::CENTER_CENTER,
+                    "v4.5",
+                    ui::heading(10.5),
+                    ui::INK,
+                );
+                let search = Rect::from_min_size(pos2(14.0, 62.0), vec2(192.0, 34.0));
+                painter.rect_filled(
+                    search,
+                    CornerRadius::same(10),
+                    Color32::from_white_alpha(14),
+                );
+                icons::paint(
+                    &painter,
+                    Rect::from_center_size(
+                        search.left_center() + vec2(16.0, 0.0),
+                        vec2(15.0, 15.0),
+                    ),
+                    icons::Icon::Search,
+                    palette.muted,
+                );
+                painter.text(
+                    search.left_center() + vec2(32.0, 0.0),
+                    egui::Align2::LEFT_CENTER,
+                    "Search settings",
+                    egui::FontId::proportional(13.0),
+                    palette.muted,
+                );
+                let tabs = [
+                    ("Wallpapers & Live Themes", icons::Icon::Palette),
+                    ("Dynamic Island", icons::Icon::Bar),
+                    ("Dock & Bottom Bar", icons::Icon::Dock),
+                    ("Quick Settings & HUD", icons::Icon::Sparkle),
+                    ("Network & Bluetooth", icons::Icon::Wifi),
+                    ("Performance & System", icons::Icon::System),
+                ];
+                for (i, (label, icon)) in tabs.into_iter().enumerate() {
+                    let y = 118.0 + i as f32 * 42.0 + if i >= 3 { 22.0 } else { 0.0 };
+                    if i == 0 || i == 3 {
+                        painter.text(
+                            pos2(22.0, y - 14.0),
+                            egui::Align2::LEFT_CENTER,
+                            if i == 0 { "CUSTOMIZE" } else { "SYSTEM" },
+                            ui::heading(10.5),
+                            palette.muted,
+                        );
+                    }
+                    let row = Rect::from_min_size(pos2(12.0, y), vec2(196.0, 38.0));
+                    let selected = i == 0;
+                    if selected {
+                        painter.rect_filled(
+                            row,
+                            CornerRadius::same(10),
+                            ui::ACCENT.gamma_multiply(0.20),
+                        );
+                    }
+                    let ink = if selected {
+                        palette.accent_ink
+                    } else {
+                        palette.text
+                    };
+                    icons::paint(
+                        &painter,
+                        Rect::from_center_size(
+                            row.left_center() + vec2(24.0, 0.0),
+                            vec2(20.0, 20.0),
+                        ),
+                        icon,
+                        ink,
+                    );
+                    painter.text(
+                        row.left_center() + vec2(46.0, 0.0),
+                        egui::Align2::LEFT_CENTER,
+                        label,
+                        egui::FontId::proportional(13.5),
+                        ink,
+                    );
+                }
+                let area = Rect::from_min_max(pos2(252.0, 26.0), pos2(W - 40.0, H));
+                let wall = self.wall.clone();
+                let banner = &mut self.banner;
+                ui.scope_builder(egui::UiBuilder::new().max_rect(area), |ui| {
+                    ui.label(
+                        egui::RichText::new("Wallpapers & Live Themes")
+                            .font(ui::heading(28.0))
+                            .color(palette.text),
+                    );
+                    ui.label(
+                        egui::RichText::new(
+                            "4K and live animated wallpapers, with a live preview of your desktop",
+                        )
+                        .size(13.5)
+                        .color(palette.muted),
+                    );
+                    ui.add_space(14.0);
+                    banner.show(
+                        ui,
+                        &banner::Scene {
+                            wallpaper: Some(&wall),
+                            live: Some(Kind::Sakura),
+                            accent,
+                            ssid: None,
+                            battery: Some(88),
+                            quick_open: false,
+                            controls: true,
+                            max_width: 640.0,
+                        },
+                    );
+                    ui.add_space(16.0);
+                    ui::card(ui, Some("Live wallpapers"), |ui| {
+                        for (n, kind) in Kind::ALL.into_iter().enumerate() {
+                            if n > 0 {
+                                ui::divider(ui);
+                            }
+                            ui::row(ui, kind.title(), Some(kind.blurb()), 150.0, |ui| {
+                                if n == 0 {
+                                    ui::push(ui, "Live · Turn off", None);
+                                } else {
+                                    ui::push(ui, "Apply live", Some(ui::ACCENT));
+                                }
+                            });
+                        }
+                    });
+                });
+            }
+            _ => {}
+        }
+        self.frame += 1;
+        if self.frame == capture_at {
+            let slot = self.slot.clone();
+            let c2 = ctx.clone();
+            ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(
+                egui::ScreenshotCallback::new(move |img| {
+                    *slot.lock().unwrap() = Some(img);
+                    c2.request_repaint();
+                }),
+            ));
+        }
+        let shot = self.slot.lock().unwrap().take();
+        if let Some(img) = shot {
+            save(&self.out, &img);
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
+        ctx.request_repaint();
     }
 }
 
@@ -113,6 +410,10 @@ impl eframe::App for App {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        if let Some(scene) = self.scene.clone() {
+            self.draw_scene(ui, &scene);
+            return;
+        }
         let ctx = ui.ctx().clone();
         let full = Rect::from_min_size(pos2(0.0, 0.0), vec2(W, H));
         let painter = ui.painter().clone();
@@ -243,6 +544,7 @@ fn main() -> eframe::Result {
                 .collect()
         })
         .unwrap_or_default();
+    let scene = get("--scene");
     let scroll: f32 = get("--scroll").and_then(|s| s.parse().ok()).unwrap_or(0.0);
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
@@ -263,8 +565,24 @@ fn main() -> eframe::Result {
                 egui::ColorImage::from_rgba_unmultiplied([shot.width, shot.height], &shot.rgba),
                 egui::TextureOptions::LINEAR,
             );
-            let wifi = netinfo::merge_wifi(Some(("Home_5G_Ultra".into(), 92)), Vec::new(), &[]);
-            let bt = netinfo::merge_bluetooth(&[]);
+            // Fixtures for the screenshots only: this tool is never part of the app.
+            let net = |ssid: &str, signal| netinfo::Network {
+                ssid: ssid.to_owned(),
+                signal,
+                secured: true,
+                saved: false,
+            };
+            let wifi = netinfo::merge_wifi(
+                Some(("Home_5G_Ultra".into(), 92)),
+                vec![net("Studio_5G", 78), net("Neighbour_2G", 41)],
+                &["Studio_5G".to_owned()],
+            );
+            let bt = netinfo::merge_bluetooth(&[netinfo::BtEntry {
+                name: "Sony WH-1000XM5".into(),
+                connected: true,
+                remembered: true,
+                battery: Some(92),
+            }]);
             let mut model = qs_view::Model::new(wifi, bt);
             model.page = match page.as_str() {
                 "wifi" => qs_view::Page::Wifi,
@@ -284,6 +602,9 @@ fn main() -> eframe::Result {
                 shot,
                 frame: 0,
                 clicks,
+                scene,
+                banner: banner::Banner::new(),
+                hud: None,
                 scroll,
                 out,
                 log: Vec::new(),

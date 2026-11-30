@@ -34,6 +34,7 @@ mod menu;
 mod menubar;
 mod multi_window_view;
 mod overlay;
+mod pop;
 mod recovery;
 mod scene;
 mod shell_work;
@@ -168,6 +169,18 @@ fn main() -> Result<()> {
                 _ => bail!("whirlpool --hud volume|muted|brightness|wifi|bluetooth <value>"),
             };
             app::request_hud(code, value);
+            Ok(())
+        }
+        ["--island", what] => {
+            let code = match *what {
+                "charging" => 1,
+                "aurora" => 2,
+                "wifi" => 3,
+                "bluetooth" => 4,
+                "expand" => 5,
+                _ => bail!("whirlpool --island charging|aurora|wifi|bluetooth|expand"),
+            };
+            app::request_island(code);
             Ok(())
         }
         ["--hub"] => open_hub("clock", false),

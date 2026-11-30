@@ -57,6 +57,18 @@ enum Page {
     Clock,
     System,
     About,
+    Quick,
+    Network,
+}
+
+impl Page {
+    /// The sidebar entry a page belongs to: Windows, Clock and About live under Performance & System.
+    fn home(self) -> Self {
+        match self {
+            Self::Windows | Self::Clock | Self::About => Self::System,
+            other => other,
+        }
+    }
 }
 
 pub struct Settings {
@@ -88,6 +100,19 @@ pub struct Settings {
     reset_armed: Option<Instant>,
     banner_dismissed: bool,
     wall_thumbs: Vec<(&'static str, TextureHandle)>,
+    banner: crate::banner::Banner,
+    net: Option<(
+        whirlpool_core::netinfo::Wifi,
+        whirlpool_core::netinfo::Bluetooth,
+    )>,
+    net_rx: Option<
+        Receiver<(
+            whirlpool_core::netinfo::Wifi,
+            whirlpool_core::netinfo::Bluetooth,
+        )>,
+    >,
+    live_next: bool,
+    memory: (Instant, Option<u64>),
     wall_thumbs_rx: Option<Receiver<Vec<(&'static str, ColorImage)>>>,
     wall_apply_rx: Option<Receiver<(String, bool)>>,
     wall_busy: Option<&'static str>,
@@ -151,7 +176,7 @@ fn spawn_thumbnails(ctx: &egui::Context) -> Receiver<Vec<(&'static str, ColorIma
     thread::spawn(move || {
         let images = photos::PHOTOS
             .iter()
-            .filter_map(|photo| photos::thumbnail(photo.jpeg, 480).map(|image| (photo.id, image)))
+            .filter_map(|photo| photos::thumbnail(photo.jpeg, 320).map(|image| (photo.id, image)))
             .collect();
         let _ = send.send(images);
         ctx.request_repaint();
@@ -223,6 +248,11 @@ impl Settings {
             reset_armed: None,
             banner_dismissed: false,
             wall_thumbs: Vec::new(),
+            banner: crate::banner::Banner::new(),
+            net: None,
+            net_rx: None,
+            live_next: false,
+            memory: (Instant::now(), None),
             wall_thumbs_rx: None,
             wall_apply_rx: None,
             wall_busy: None,
@@ -242,6 +272,8 @@ impl Settings {
                 "windows" => Page::Windows,
                 "system" => Page::System,
                 "about" => Page::About,
+                "quick" => Page::Quick,
+                "network" => Page::Network,
                 _ => Page::Dock,
             };
         }
@@ -589,6 +621,8 @@ fn page_icon(page: Page) -> Icon {
         Page::Clock => Icon::Clock,
         Page::System => Icon::System,
         Page::About => Icon::Info,
+        Page::Quick => Icon::Sparkle,
+        Page::Network => Icon::Wifi,
     }
 }
 
@@ -639,24 +673,34 @@ impl Settings {
 
     fn page_label<'a>(&self, t: &'a Texts, page: Page) -> &'a str {
         match page {
-            Page::Dock => t.get("dock"),
-            Page::Personalize => t.get("personalize"),
+            Page::Dock => "Dock & Bottom Bar",
+            Page::Personalize => "Wallpapers & Live Themes",
             Page::Windows => t.get("windows"),
-            Page::MenuBar => t.get("menuBar"),
+            Page::MenuBar => "Dynamic Island",
             Page::Clock => t.get("clockPage"),
-            Page::System => t.get("system"),
+            Page::System => "Performance & System",
             Page::About => t.get("about"),
+            Page::Quick => "Quick Settings & HUD",
+            Page::Network => "Network & Bluetooth",
         }
     }
 
     fn page_subtitle<'a>(&self, t: &'a Texts) -> &'a str {
         match self.page {
-            Page::Dock => t.get("subtitleDock"),
-            Page::Personalize => t.get("subtitlePersonalize"),
+            Page::Dock => {
+                "Full-width bottom bar or floating dock, the status pill and window previews"
+            }
+            Page::Personalize => {
+                "4K and live animated wallpapers, with a live preview of your desktop"
+            }
+            Page::Quick => "Tiles, and the adaptive pill slider for volume and brightness",
+            Page::Network => "Live Wi-Fi and Bluetooth: only what is in range and paired right now",
             Page::Windows => t.get("subtitleWindows"),
-            Page::MenuBar => t.get("subtitleMenuBar"),
+            Page::MenuBar => {
+                "Island style, media visualizer, Wi-Fi and Bluetooth notices, charging glow"
+            }
             Page::Clock => t.get("subtitleClock"),
-            Page::System => t.get("subtitleSystem"),
+            Page::System => "Memory, full-screen pause, startup, windows, clock and about",
             Page::About => t.get("subtitleAbout"),
         }
     }
@@ -675,13 +719,16 @@ impl eframe::App for Settings {
         let ctx = ui.ctx().clone();
         self.poll(&ctx);
         self.poll_wallpapers(&ctx);
+        self.poll_net(&ctx);
         self.fit_window(&ctx);
         let t = Rc::clone(&self.texts);
         let palette = Palette::of(ui);
         let total = ui.max_rect().width();
         let compact = total < COMPACT_BELOW && !self.search_open;
-        let nav_width = if compact { 72.0 } else { 252.0 };
-        let preview = total - nav_width >= PREVIEW_FROM && self.search.trim().is_empty();
+        let nav_width = if compact { 72.0 } else { 220.0 };
+        // The live preview is the banner at the top of the pages, not a side column.
+        let preview = false;
+        let _ = PREVIEW_FROM;
 
         egui::Panel::left("nav")
             .exact_size(nav_width)
@@ -739,12 +786,33 @@ impl eframe::App for Settings {
                         if self.search.trim().is_empty() {
                             match self.page {
                                 Page::Dock => self.dock_page(ui, &t),
-                                Page::Personalize => self.personalize_page(ui, &t),
+                                Page::Personalize => {
+                                    self.banner_card(ui, false, true);
+                                    self.live_wallpaper_card(ui, &ctx);
+                                    self.personalize_page(ui, &t);
+                                }
                                 Page::Windows => self.windows_page(ui, &t),
-                                Page::MenuBar => self.menu_bar_page(ui, &t),
+                                Page::MenuBar => {
+                                    self.banner_card(ui, false, true);
+                                    self.menu_bar_page(ui, &t);
+                                }
                                 Page::Clock => self.clock_page(ui, &t),
-                                Page::System => self.system_page(ui, &t, &ctx),
+                                Page::System => {
+                                    self.memory_card(ui);
+                                    self.system_page(ui, &t, &ctx);
+                                    self.section_title(ui, "Windows", palette);
+                                    self.windows_page(ui, &t);
+                                    self.section_title(ui, "Clock", palette);
+                                    self.clock_page(ui, &t);
+                                    self.section_title(ui, "About", palette);
+                                    self.about_page(ui, &t, palette);
+                                }
                                 Page::About => self.about_page(ui, &t, palette),
+                                Page::Quick => {
+                                    self.banner_card(ui, true, false);
+                                    self.quick_page(ui);
+                                }
+                                Page::Network => self.network_page(ui, &ctx),
                             }
                         } else {
                             self.search_results(ui, &t, palette);
@@ -809,7 +877,7 @@ impl Settings {
                             .color(palette.text),
                     );
                     ui.label(
-                        RichText::new(format!("Version {}", env!("CARGO_PKG_VERSION")))
+                        RichText::new(format!("v{}", env!("CARGO_PKG_VERSION")))
                             .size(11.5)
                             .color(palette.muted),
                     );
@@ -874,19 +942,15 @@ impl Settings {
         ui.add_space(14.0);
 
         let badge = matches!(self.update_state, State::Available(_));
-        let groups: [(&str, &[Page]); 3] = [
-            (
-                "groupShell",
-                &[Page::Dock, Page::MenuBar, Page::Clock, Page::Windows],
-            ),
-            ("groupLook", &[Page::Personalize]),
-            ("groupApp", &[Page::System, Page::About]),
+        let groups: [(&str, &[Page]); 2] = [
+            ("Customize", &[Page::Personalize, Page::MenuBar, Page::Dock]),
+            ("System", &[Page::Quick, Page::Network, Page::System]),
         ];
         for (group, pages) in groups {
             if !compact {
                 ui.add_space(6.0);
                 ui.label(
-                    RichText::new(t.get(group).to_uppercase())
+                    RichText::new(group.to_uppercase())
                         .font(ui::heading(10.5))
                         .extra_letter_spacing(1.1)
                         .color(palette.muted),
@@ -898,7 +962,7 @@ impl Settings {
             for &page in pages {
                 let selected = self.page == page && self.search.trim().is_empty();
                 let (rect, response) =
-                    ui.allocate_exact_size(vec2(ui.available_width(), 40.0), Sense::click());
+                    ui.allocate_exact_size(vec2(ui.available_width(), 38.0), Sense::click());
                 let round = egui::CornerRadius::same(10);
                 if selected {
                     ui.painter()
@@ -1062,7 +1126,7 @@ impl Settings {
             }
         });
         if let Some(page) = go {
-            self.page = page;
+            self.page = page.home();
             {
                 self.search.clear();
                 self.search_open = false;
@@ -1386,8 +1450,11 @@ impl Settings {
         {
             self.wall_apply_rx = None;
             self.wall_busy = None;
+            // Picking a plain photo turns the live layer off; a live tile turned it on first.
+            let live = std::mem::take(&mut self.live_next);
             if applied {
                 self.config.wallpaper = Some(id);
+                self.config.live_wallpaper = live;
             } else {
                 self.wall_failed = true;
             }
@@ -2680,5 +2747,284 @@ fn open_wallpaper_studio() {
             .arg("--studio")
             .creation_flags(0x0800_0000)
             .spawn();
+    }
+}
+
+/* ------------------------------------------------------------- v4.5 pages */
+
+impl Settings {
+    fn section_title(&self, ui: &mut Ui, title: &str, palette: Palette) {
+        ui.add_space(18.0);
+        ui.label(
+            RichText::new(title)
+                .font(ui::heading(20.0))
+                .color(palette.text),
+        );
+        ui.add_space(6.0);
+    }
+
+    /// The live desktop miniature: wallpaper, live layer, Dynamic Island, bottom bar, quick tint.
+    fn banner_card(&mut self, ui: &mut Ui, quick: bool, controls: bool) {
+        let id = self
+            .config
+            .wallpaper
+            .clone()
+            .unwrap_or_else(|| "sakura-serenity".to_owned());
+        let texture = self
+            .wall_thumbs
+            .iter()
+            .find(|(known, _)| *known == id)
+            .map(|(_, texture)| texture.clone());
+        let live = if self.config.live_wallpaper {
+            whirlpool_core::livewall::Kind::from_picture(&id)
+        } else {
+            None
+        };
+        let accent = self
+            .config
+            .wallpaper_tint
+            .and_then(|tint| tint.vivid)
+            .map_or([0xe2, 0xc1, 0xcd], |vivid| {
+                whirlpool_core::tint::mix(vivid, [255, 255, 255], 0.58)
+            });
+        let ssid = self.net.as_ref().and_then(|(wifi, _)| {
+            wifi.connected
+                .and_then(|i| wifi.networks.get(i))
+                .map(|n| n.ssid.clone())
+        });
+        let battery = system::battery().map(|b| b.percent);
+        self.banner.show(
+            ui,
+            &crate::banner::Scene {
+                wallpaper: texture.as_ref(),
+                live,
+                accent,
+                ssid: ssid.as_deref(),
+                battery,
+                quick_open: quick,
+                controls,
+                max_width: 640.0,
+            },
+        );
+        ui.add_space(16.0);
+    }
+
+    /// Sakura Serenity (Live) and Kyoto Torii Mist (Live).
+    fn live_wallpaper_card(&mut self, ui: &mut Ui, ctx: &egui::Context) {
+        let current = self.config.wallpaper.clone();
+        let live_on = self.config.live_wallpaper;
+        let mut pick: Option<whirlpool_core::livewall::Kind> = None;
+        let mut off = false;
+        ui::card(ui, Some("Live wallpapers"), |ui| {
+            for (n, kind) in whirlpool_core::livewall::Kind::ALL.into_iter().enumerate() {
+                if n > 0 {
+                    ui::divider(ui);
+                }
+                let active = live_on && current.as_deref() == Some(kind.picture());
+                ui::row(ui, kind.title(), Some(kind.blurb()), 150.0, |ui| {
+                    if active {
+                        if ui::push(ui, "Live · Turn off", None).clicked() {
+                            off = true;
+                        }
+                    } else if ui::push(ui, "Apply live", Some(ui::ACCENT)).clicked() {
+                        pick = Some(kind);
+                    }
+                });
+            }
+            ui::divider(ui);
+            ui::row(
+                ui,
+                "Smart pause",
+                Some(
+                    "The animation stops (0% CPU and GPU) under a full-screen app or game, and while the monitor sleeps",
+                ),
+                0.0,
+                |_| {},
+            );
+        });
+        if off {
+            self.config.live_wallpaper = false;
+        }
+        if let Some(kind) = pick
+            && let Some(photo) = photos::find(kind.picture())
+        {
+            self.live_next = true;
+            self.apply_wallpaper(photo.id, ctx);
+        }
+    }
+
+    fn quick_page(&mut self, ui: &mut Ui) {
+        let config = &mut self.config;
+        ui::card(ui, Some("Volume and brightness"), |ui| {
+            ui::toggle_row(
+                ui,
+                "Pill HUD",
+                Some(
+                    "A fat pill slider in your wallpaper's accent. Drag it with the mouse to change the level.",
+                ),
+                &mut config.hud_enabled,
+            );
+            ui::divider(ui);
+            ui::toggle_row(
+                ui,
+                "Take over the volume keys",
+                Some("So the Windows flyout never opens on top of the pill"),
+                &mut config.media_key_hook,
+            );
+        });
+        ui::card(ui, Some("Charging"), |ui| {
+            ui::toggle_row(
+                ui,
+                "Charging glow",
+                Some(
+                    "The Dynamic Island opens with a rotating Glow Edge or Aurora when you plug in",
+                ),
+                &mut config.charging_animation,
+            );
+        });
+    }
+
+    fn poll_net(&mut self, ctx: &egui::Context) {
+        if let Some(rx) = &self.net_rx
+            && let Ok(found) = rx.try_recv()
+        {
+            self.net = Some(found);
+            self.net_rx = None;
+            ctx.request_repaint();
+        }
+    }
+
+    fn scan_net(&mut self, ctx: &egui::Context) {
+        if self.net_rx.is_some() {
+            return;
+        }
+        let (send, receive) = mpsc::channel();
+        let ctx = ctx.clone();
+        thread::spawn(move || {
+            let found = (crate::quick::read_wifi(), crate::quick::read_bluetooth());
+            let _ = send.send(found);
+            ctx.request_repaint();
+        });
+        self.net_rx = Some(receive);
+    }
+
+    /// Wi-Fi in range and Bluetooth paired right now, read when this page opens (never on a timer).
+    fn network_page(&mut self, ui: &mut Ui, ctx: &egui::Context) {
+        if self.net.is_none() {
+            self.scan_net(ctx);
+        }
+        let scanning = self.net_rx.is_some();
+        let mut rescan = false;
+        ui::card(ui, Some("Status"), |ui| {
+            ui::row(
+                ui,
+                "Read the radios again",
+                Some(if scanning {
+                    "Scanning…"
+                } else {
+                    "Only networks in range and devices paired with this PC are listed"
+                }),
+                120.0,
+                |ui| {
+                    if ui::push(ui, "Refresh", None).clicked() {
+                        rescan = true;
+                    }
+                },
+            );
+        });
+        if let Some((wifi, bluetooth)) = &self.net {
+            ui::card(ui, Some("Wi-Fi"), |ui| {
+                let connected = wifi.connected.and_then(|i| wifi.networks.get(i));
+                ui::row(
+                    ui,
+                    "Connected network",
+                    Some(connected.map_or("Not connected", |n| n.ssid.as_str())),
+                    80.0,
+                    |ui| {
+                        if let Some(n) = connected {
+                            ui.label(format!("{}%", n.signal));
+                        }
+                    },
+                );
+                if wifi.networks.is_empty() {
+                    ui::divider(ui);
+                    ui::row(ui, "No networks in range", None, 0.0, |_| {});
+                }
+                for (i, n) in wifi.networks.iter().enumerate().take(10) {
+                    if Some(i) == wifi.connected {
+                        continue;
+                    }
+                    ui::divider(ui);
+                    let hint = if n.saved {
+                        "Saved"
+                    } else if n.secured {
+                        "Secured"
+                    } else {
+                        "Open"
+                    };
+                    ui::row(ui, &n.ssid, Some(hint), 60.0, |ui| {
+                        ui.label(format!("{}%", n.signal));
+                    });
+                }
+            });
+            ui::card(ui, Some("Bluetooth"), |ui| {
+                if bluetooth.devices.is_empty() {
+                    ui::row(ui, "No paired devices", None, 0.0, |_| {});
+                }
+                for (i, d) in bluetooth.devices.iter().enumerate() {
+                    if i > 0 {
+                        ui::divider(ui);
+                    }
+                    let hint = if d.connected { "Connected" } else { "Paired" };
+                    ui::row(ui, &d.name, Some(hint), 0.0, |_| {});
+                }
+            });
+        }
+        if rescan {
+            self.net = None;
+            self.scan_net(ctx);
+        }
+    }
+
+    /// Live memory use of this window, and a button that hands unused pages back to Windows.
+    fn memory_card(&mut self, ui: &mut Ui) {
+        if self.memory.0.elapsed() > Duration::from_secs(1) || self.memory.1.is_none() {
+            self.memory = (Instant::now(), whirlpool_shell::power::working_set_bytes());
+        }
+        let used = self.memory.1.map_or_else(
+            || "n/a".to_owned(),
+            |b| format!("{:.1} MB", b as f64 / 1_048_576.0),
+        );
+        let mut trim = false;
+        ui::card(ui, Some("Memory"), |ui| {
+            ui::row(
+                ui,
+                "This window",
+                Some(
+                    "Working set, read once a second while this page is open. Closing a window gives its pages back.",
+                ),
+                110.0,
+                |ui| {
+                    ui.label(RichText::new(used).font(ui::heading(15.0)));
+                },
+            );
+            ui::divider(ui);
+            ui::row(
+                ui,
+                "Release memory now",
+                Some("Asks Windows to reclaim every page this window does not need"),
+                120.0,
+                |ui| {
+                    if ui::push(ui, "Trim", None).clicked() {
+                        trim = true;
+                    }
+                },
+            );
+        });
+        if trim {
+            whirlpool_shell::power::trim_memory();
+            self.memory.1 = None;
+        }
+        ui.ctx().request_repaint_after(Duration::from_secs(1));
     }
 }

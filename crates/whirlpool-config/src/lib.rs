@@ -39,6 +39,19 @@ pub enum ConfigError {
     Serialize(#[from] serde_json::Error),
 }
 
+/// Colours read once from the wallpaper and kept in the configuration (a few bytes), so nothing has
+/// to decode a picture again to tint the panels.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WallpaperTint {
+    /// Dominant saturated colour, if the picture has one.
+    pub vivid: Option<[u8; 3]>,
+    /// Mean colour of the picture.
+    pub average: [u8; 3],
+    /// Unix seconds when the colours were read.
+    pub read_at: u64,
+}
+
 /// User settings. Missing fields use their default values, so adding fields
 /// does not break existing configuration files.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -236,6 +249,11 @@ pub struct Config {
     pub studio_accent_sync: bool,
     /// The colour sampled from the last wallpaper applied with the studio (R, G, B).
     pub studio_accent: Option<[u8; 3]>,
+    /// Precomputed wallpaper tint (dominant colour, mean colour, unix seconds when read), so the
+    /// quick settings panel never decodes a wallpaper just to colour itself.
+    pub wallpaper_tint: Option<WallpaperTint>,
+    /// Animate the wallpaper with its live layer (petals, or mist and embers) when it has one.
+    pub live_wallpaper: bool,
     /// One notification at each of `battery_alert_levels` while discharging.
     pub battery_alerts: bool,
     pub battery_alert_levels: Vec<u8>,
@@ -993,6 +1011,8 @@ impl Default for Config {
             media_key_hook: true,
             studio_accent_sync: false,
             studio_accent: None,
+            wallpaper_tint: None,
+            live_wallpaper: false,
             battery_alerts: true,
             battery_alert_levels: vec![20, 10, 5],
             meetings_ics: String::new(),

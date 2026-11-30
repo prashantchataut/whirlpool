@@ -371,7 +371,7 @@ impl Hub {
                             pos2(x - w, rect.center().y - 12.0),
                             vec2(w, 24.0),
                         );
-                        let r = ui.interact(hit, ui.id().with((id, path)), Sense::click());
+                        let r = ui.interact(hit, ui.scope_id().with((id, path)), Sense::click());
                         ui.painter().rect_filled(
                             hit,
                             CornerRadius::same(8),

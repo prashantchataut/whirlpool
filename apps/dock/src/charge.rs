@@ -15,6 +15,9 @@
 //! compositor runs every keyframe, and the click-through window is destroyed
 //! when the animation ends. The dock only checks, every 50 ms of those few
 //! seconds, whether it has finished.
+// The medallion and capsule scenes are retired from `Charge::play` (the island carries charging
+// now); their drawing code stays until the old styles are removed.
+#![allow(dead_code)]
 
 use std::{
     f32::consts::TAU,

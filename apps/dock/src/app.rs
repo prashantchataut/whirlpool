@@ -107,6 +107,7 @@ use crate::{
     menu::{self, MenuItem},
     menubar::{self, MenuBar, MenuBarWidgets},
     multi_window_view::{self, MultiWindowView},
+    pop,
     scene::{Drag, Frame, Scene, SceneInput, SlotContent, Theme},
     shell_work::{self, Action as ShellAction},
     strings::{self, text},
@@ -277,6 +278,11 @@ const HUD_POLL_MS: u32 = 60;
 /// `whirlpool --hud kind value` posts this to the running dock (a way to see a HUD on demand).
 const HUD_COMMAND: u32 = WM_APP + 60;
 const BLUETOOTH_CHANGED: u32 = WM_APP + 61;
+/// `whirlpool --island ...` posts this to the running dock (preview an island state).
+const ISLAND_COMMAND: u32 = WM_APP + 64;
+/// Frames of the Dynamic Island's spring while it is away from rest (about 60 per second).
+const ISLAND_TIMER: usize = 66;
+const ISLAND_FRAME_MS: u32 = 16;
 const NETWORK_CHANGED: u32 = WM_APP + 62;
 /// The charger act at most this often, however many times it is plugged.
 const CHARGING_AGAIN: std::time::Duration = std::time::Duration::from_secs(10 * 60);
@@ -941,6 +947,12 @@ struct App {
     charge: Option<charge::Charge>,
     /// The volume, brightness, Wi-Fi or Bluetooth pill, while it is up.
     hud: Option<hud::Hud>,
+    /// The Dynamic Island's state machine, the window that draws it while it moves, and the
+    /// watcher that turns Wi-Fi and Bluetooth readings into notices.
+    island: whirlpool_core::dynisland::Island,
+    island_watch: whirlpool_core::dynisland::Watcher,
+    island_pop: Option<pop::Pop>,
+    island_last: Instant,
     desktop_clock: Option<crate::desktop_clock::DesktopClock>,
     /// What the HUDs last showed, so only a real change shows one.
     hud_volume: Option<(u8, bool)>,
@@ -3003,6 +3015,9 @@ impl App {
             Some(hud) if hud.can_update(kind) => hud.update(&self.gfx, kind),
             slot => *slot = hud::Hud::show(&self.gfx, kind, animations_enabled()),
         }
+        // The volume and brightness pill can be dragged; its drags come back to this window.
+        hud::set_drag_kind(kind);
+        hud::set_drag_target(self.input);
         if self.hud.is_some() {
             // SAFETY: A timer on our own window; `hud_tick` ends it with the HUD.
             unsafe {
@@ -3054,6 +3069,7 @@ impl App {
             .bluetooth_watch
             .as_ref()
             .and_then(BluetoothWatch::is_on);
+        self.island_bluetooth();
         if let Some(on) = on
             && self.hud_bluetooth.replace(on) != Some(on)
         {
@@ -3067,12 +3083,12 @@ impl App {
         use status::Network;
         let now = status::network();
         let before = std::mem::replace(&mut self.hud_network, now);
+        if matches!(now, Network::Wifi { .. }) {
+            // A connection or a switch opens the island with the real SSID.
+            self.island_wifi();
+        }
         match (before, now) {
-            (Network::Offline, Network::Wifi { bars, .. }) => {
-                self.show_hud(hud::Kind::Wifi {
-                    bars: bars.clamp(1, 4),
-                });
-            }
+            (Network::Offline, Network::Wifi { .. }) => {}
             (Network::Wifi { .. }, Network::Offline) => {
                 self.show_hud(hud::Kind::Wifi { bars: 0 });
             }
@@ -3093,6 +3109,147 @@ impl App {
                 );
             }
             (false, true) => self.media_keys = None,
+            _ => {}
+        }
+    }
+
+    /// Wakes the island's frame loop (a window and a 16 ms timer) while it has something to show.
+    fn island_wake(&mut self) {
+        if self.fullscreen || !self.config.hud_enabled {
+            return;
+        }
+        if self.island_pop.is_none() {
+            match pop::Pop::open(&self.gfx) {
+                Ok(pop) => self.island_pop = Some(pop),
+                Err(error) => {
+                    whirlpool_shell::log::line(&format!("island: {error:#}"));
+                    return;
+                }
+            }
+            self.island_last = Instant::now();
+        }
+        // SAFETY: A timer on our own window; `island_tick` ends it at rest.
+        unsafe {
+            SetTimer(Some(self.input), ISLAND_TIMER, ISLAND_FRAME_MS, None);
+        }
+    }
+
+    fn island_tick(&mut self) -> Result<()> {
+        let dt = self.island_last.elapsed().as_secs_f32();
+        self.island_last = Instant::now();
+        self.island.info.accent = whirlpool_config::load(&whirlpool_config::default_path())
+            .ok()
+            .flatten()
+            .and_then(|config| config.wallpaper_tint)
+            .and_then(|tint| tint.vivid)
+            .map_or([0xe2, 0xc1, 0xcd], |vivid| {
+                whirlpool_core::tint::mix(vivid, [255, 255, 255], 0.58)
+            });
+        self.island.glow = match self.config.charging_style {
+            whirlpool_config::ChargingStyle::Aurora => whirlpool_core::dynisland::Glow::Aurora,
+            _ => whirlpool_core::dynisland::Glow::Edge,
+        };
+        let busy = self.island.tick(dt);
+        if let Some(pop) = &mut self.island_pop {
+            pop.draw(&self.gfx, &self.island)?;
+        }
+        if !busy || self.fullscreen {
+            self.island_pop = None;
+            // SAFETY: Our own timer.
+            unsafe {
+                let _ = KillTimer(Some(self.input), ISLAND_TIMER);
+            }
+            power::trim_memory();
+        }
+        Ok(())
+    }
+
+    /// The charger came or went: the island opens with the glow, then closes by itself.
+    fn island_power(&mut self, charging: Option<bool>) {
+        let percent = whirlpool_shell::system::battery().map_or(100, |b| b.percent);
+        match charging {
+            Some(true) if self.config.charging_animation => {
+                self.island.set_charging(true, percent);
+                self.island_wake();
+            }
+            _ => self.island.set_charging(false, percent),
+        }
+    }
+
+    /// Wi-Fi connected or switched: read the SSID (a WinRT property, no subprocess) and announce it.
+    fn island_wifi(&mut self) {
+        let ssid = status::wifi_ssid();
+        if let Some(notice) = self.island_watch.observe_wifi(ssid.as_deref()) {
+            self.island.info.wifi_bars = match status::network() {
+                status::Network::Wifi { bars, .. } => bars,
+                _ => 0,
+            };
+            self.island.notify(notice);
+            self.island_wake();
+        }
+    }
+
+    /// A Bluetooth device connected or disconnected.
+    fn island_bluetooth(&mut self) {
+        let entries = whirlpool_shell::btlist::entries();
+        let seen: Vec<(String, bool)> = entries
+            .iter()
+            .filter(|e| e.connected || e.remembered)
+            .map(|e| (e.name.clone(), e.connected))
+            .collect();
+        let notices = self.island_watch.observe_bluetooth(&seen);
+        self.island.info.bt_device = entries
+            .iter()
+            .find(|e| e.connected)
+            .map(|e| (e.name.clone(), e.battery));
+        if let Some(notice) = notices.into_iter().next() {
+            self.island.notify(notice);
+            self.island_wake();
+        }
+    }
+
+    /// `whirlpool --island ...`: 1 charging, 2 aurora, 3 Wi-Fi, 4 Bluetooth, 5 expand.
+    fn island_command(&mut self, code: usize) {
+        use whirlpool_core::dynisland::{Glow, Notice};
+        let percent = whirlpool_shell::system::battery().map_or(88, |b| b.percent);
+        match code {
+            1 | 2 => {
+                self.island.glow = if code == 2 { Glow::Aurora } else { Glow::Edge };
+                self.island.set_charging(true, percent);
+            }
+            3 => self.island.notify(Notice::Wifi {
+                ssid: status::wifi_ssid().unwrap_or_else(|| "Wi-Fi".to_owned()),
+            }),
+            4 => self.island.notify(Notice::Bluetooth {
+                name: whirlpool_shell::btlist::entries()
+                    .into_iter()
+                    .find(|e| e.connected)
+                    .map_or_else(|| "Bluetooth".to_owned(), |e| e.name),
+                connected: true,
+                battery: None,
+            }),
+            5 => self.island.toggle_expanded(),
+            _ => return,
+        }
+        self.island_wake();
+    }
+
+    /// A drag on the HUD slider: apply the level, then show it (which also keeps the pill up).
+    fn hud_drag(&mut self, code: usize, percent: u8) {
+        let percent = percent.min(100);
+        match code {
+            1 => {
+                let _ = whirlpool_shell::mediakeys::set_volume_percent(percent);
+                self.hud_volume = Some((percent, false));
+                self.show_hud(hud::Kind::Volume {
+                    percent,
+                    muted: false,
+                });
+            }
+            2 => {
+                whirlpool_shell::brightness::set(percent);
+                self.show_hud(hud::Kind::Brightness { percent });
+            }
             _ => {}
         }
     }
@@ -3165,6 +3322,9 @@ impl App {
             whirlpool_shell::system::energy_saver_on(),
         );
         let before = self.power_seen.replace(now);
+        if before.is_some_and(|b| b.0 != now.0) {
+            self.island_power(now.0);
+        }
         let charging_allowed = self.config.charging_animation
             && self
                 .charging_shown
@@ -5442,6 +5602,16 @@ pub fn menu_bar_audio_changed() {
     });
 }
 
+/// `whirlpool --island charging|aurora|wifi|bluetooth|expand`: shows an island state in the running dock.
+pub fn request_island(code: usize) {
+    // SAFETY: Looks up and posts to the running dock's window.
+    unsafe {
+        if let Ok(hwnd) = FindWindowW(WINDOW_CLASS, None) {
+            let _ = PostMessageW(Some(hwnd), ISLAND_COMMAND, WPARAM(code), LPARAM(0));
+        }
+    }
+}
+
 /// `whirlpool --hud volume|brightness|wifi|bluetooth value`: shows a HUD in the running dock.
 pub fn request_hud(code: usize, value: isize) {
     // SAFETY: Searches for the window and posts a message with no pointer in it.
@@ -6082,8 +6252,17 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) ->
         }
         WM_TIMER if w.0 == MASCOT_TIMER => with_app("cangrejo", App::mascot_tick),
         WM_TIMER if w.0 == HUD_TIMER => with_app("HUD", App::hud_tick),
+        WM_TIMER if w.0 == ISLAND_TIMER => with_app("isla", App::island_tick),
+        ISLAND_COMMAND => with_app("isla", |app| {
+            app.island_command(w.0);
+            Ok(())
+        }),
         BLUETOOTH_CHANGED => with_app("Bluetooth", App::bluetooth_changed),
         NETWORK_CHANGED => with_app("red", App::network_changed),
+        hud::DRAG_MESSAGE => with_app("HUD", |app| {
+            app.hud_drag(w.0, l.0.clamp(0, 100) as u8);
+            Ok(())
+        }),
         HUD_COMMAND => with_app("HUD", |app| {
             app.hud_command(w.0, l.0);
             Ok(())
@@ -6439,6 +6618,10 @@ pub fn run() -> Result<()> {
             mascot: None,
             charge: None,
             hud: None,
+            island: whirlpool_core::dynisland::Island::new(),
+            island_watch: whirlpool_core::dynisland::Watcher::default(),
+            island_pop: None,
+            island_last: Instant::now(),
             desktop_clock: None,
             hud_volume: None,
             media_keys: None,
@@ -6539,7 +6722,7 @@ pub fn run() -> Result<()> {
         DROP_WINDOW.store(input.0 as isize, Ordering::Relaxed);
 
         // SAFETY: A timer on our own window.
-        unsafe { SetTimer(Some(input), HOUSEKEEP_TIMER, HOUSEKEEP_MS, None) };
+        SetTimer(Some(input), HOUSEKEEP_TIMER, HOUSEKEEP_MS, None);
         app.schedule_update();
         app.schedule_wallpaper();
         app.register_overlay_hotkey();

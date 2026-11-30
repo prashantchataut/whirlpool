@@ -46,6 +46,14 @@ use crate::{
 /// Space between the bar and the panel.
 const EDGE_GAP: f32 = 8.0;
 const NO_WINDOW: u32 = 0x0800_0000;
+/// Seconds the stored wallpaper tint is trusted before the picture is read again.
+const TINT_MAX_AGE: u64 = 12 * 3600;
+
+fn unix_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 struct Radios {
@@ -124,7 +132,7 @@ $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq
 function Await($op, $type) { $t = $asTask.MakeGenericMethod($type).Invoke($null, @($op)); \
 $t.Wait(-1) | Out-Null; $t.Result }; ";
 
-fn read_wifi() -> Wifi {
+pub(crate) fn read_wifi() -> Wifi {
     let active = netinfo::parse_interfaces(&exec("netsh", &["wlan", "show", "interfaces"]));
     // Windows with Location Services off answers the scan with nothing; the merge covers that.
     let scanned =
@@ -133,12 +141,8 @@ fn read_wifi() -> Wifi {
     netinfo::merge_wifi(active, scanned, &profiles)
 }
 
-fn read_bluetooth() -> Bluetooth {
-    let text = powershell(
-        "Get-PnpDevice -Class Bluetooth -ErrorAction SilentlyContinue | \
-         ForEach-Object { \"$($_.FriendlyName)|$($_.Status)\" }",
-    );
-    netinfo::merge_bluetooth(&netinfo::parse_pnp(&text))
+pub(crate) fn read_bluetooth() -> Bluetooth {
+    whirlpool_shell::btlist::read()
 }
 
 fn read_brightness() -> Option<f32> {
@@ -349,6 +353,7 @@ pub struct Quick {
     focused_once: bool,
     last_battery: Instant,
     region_done: bool,
+    trimmed: bool,
 }
 
 impl Quick {
@@ -356,10 +361,7 @@ impl Quick {
         let (tx, rx) = mpsc::channel();
         // The panel opens at once with what is known; the slow reads fill in behind it.
         let kept = load_kept();
-        let mut model = Model::new(
-            netinfo::merge_wifi(None, Vec::new(), &[]),
-            netinfo::merge_bluetooth(&[]),
-        );
+        let mut model = Model::new(Wifi::default(), Bluetooth::default());
         model.night_light = kept.night_light;
         model.dnd = kept.dnd;
         model.hotspot = kept.hotspot;
@@ -409,9 +411,39 @@ impl Quick {
             }
         });
         work!(|send: &dyn Fn(Msg)| {
+            // The tint is kept in the configuration: a few bytes read at once, the picture decoded
+            // only when nothing is stored yet or the stored colours are older than half a day.
+            let path = whirlpool_config::default_path();
+            let now = unix_now();
+            let stored = whirlpool_config::load(&path)
+                .ok()
+                .flatten()
+                .and_then(|c| c.wallpaper_tint);
+            if let Some(t) = stored {
+                send(Msg::Wallpaper(Some(tint::Profile {
+                    average: t.average,
+                    vivid: t.vivid,
+                    luma: 0.0,
+                })));
+                if now.saturating_sub(t.read_at) < TINT_MAX_AGE {
+                    return;
+                }
+            }
             let profile = imagery::wallpaper_preview(0).and_then(|image| {
                 tint::profile_from_bgra(image.width as usize, image.height as usize, &image.bgra)
             });
+            if let Some(p) = &profile {
+                let tint = whirlpool_config::WallpaperTint {
+                    vivid: p.vivid,
+                    average: p.average,
+                    read_at: now,
+                };
+                let _ = whirlpool_config::update(&path, |saved| {
+                    let mut saved = saved.unwrap_or_default();
+                    saved.wallpaper_tint = Some(tint);
+                    Ok(saved)
+                });
+            }
             send(Msg::Wallpaper(profile));
         });
 
@@ -440,10 +472,13 @@ impl Quick {
             focused_once: false,
             last_battery: Instant::now(),
             region_done: false,
+            trimmed: false,
         }
     }
 
     fn close(ctx: &egui::Context) {
+        // Give the pages back before the window goes: the process may linger a moment.
+        whirlpool_shell::power::trim_memory();
         ctx.send_viewport_cmd(egui::ViewportCommand::Close);
     }
 
@@ -629,6 +664,10 @@ impl eframe::App for Quick {
         }
         if appear < 1.0 {
             ctx.request_repaint();
+        } else if !self.trimmed && self.started.elapsed() > Duration::from_millis(1500) {
+            // Start-up allocations (decoding, font atlas building) are done: hand the pages back.
+            self.trimmed = true;
+            whirlpool_shell::power::trim_memory();
         }
     }
 }
