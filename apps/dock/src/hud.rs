@@ -3,8 +3,10 @@
 //! A small dark glass pill appears above the work area, holds for a moment and
 //! fades. Volume and brightness show a slider: a gradient fill that the
 //! compositor wipes to the new level, and the number.
-//! Wi-Fi shows the four signal steps, Bluetooth a switch. There is no text, so
-//! nothing needs translating.
+//! Wi-Fi shows the four signal steps, Bluetooth a switch. Volume and brightness
+//! carry no text. Wi-Fi and Bluetooth may carry one short label (the network name
+//! or the device name, which is data and needs no translating); the pill then
+//! grows to the right to hold it.
 //!
 //! Cost: nothing while it is away. A handful of small bitmaps are drawn when it
 //! appears and again when the value changes while it is still up, the
@@ -38,7 +40,7 @@ use whirlpool_core::tokens;
 
 use crate::{
     charge::{Rgba, ease_out, scalar, smooth, sprite, to_image, uniform, vector},
-    gfx::Gfx,
+    gfx::{Gfx, Ink, LabelBrush},
 };
 
 /// Seconds the pill stays fully visible after the last change.
@@ -142,6 +144,19 @@ impl Geometry {
 
     fn cy(self) -> f32 {
         self.height / 2.0
+    }
+
+    /// Where a label starts: right of the signal steps or the switch.
+    fn label_x(self) -> f32 {
+        self.icon_x() + 54.0 * self.s
+    }
+
+    /// The same pill, grown to the right so a label of `label_w` pixels fits.
+    fn with_label(mut self, label_w: f32) -> Self {
+        let wanted = self.label_x() - self.pad + label_w + 16.0 * self.s;
+        self.pill_w = self.pill_w.max(wanted.ceil());
+        self.width = (self.pill_w + 2.0 * self.pad).round();
+        self
     }
 
     /// Centre of the 16 px icon.
@@ -583,6 +598,7 @@ fn build_scene(
     from: f32,
     first: bool,
     animate: bool,
+    label: Option<&LabelBrush>,
 ) -> Result<ContainerVisual> {
     let c = &gfx.compositor;
     let out = ease_out(c)?;
@@ -626,6 +642,18 @@ fn build_scene(
         group.Children()?.InsertAtTop(&number)?;
     }
 
+    if let Some(label) = label {
+        let text = c.CreateSpriteVisual()?;
+        text.SetSize(windows_numerics::Vector2::new(label.width, label.height))?;
+        text.SetOffset(Vector3::new(
+            g.label_x().round(),
+            (g.cy() - label.height / 2.0).round(),
+            0.0,
+        ))?;
+        text.SetBrush(&label.brush.cast::<windows::UI::Composition::CompositionBrush>()?)?;
+        group.Children()?.InsertAtTop(&text)?;
+    }
+
     if animate {
         let opacity: &[(f32, f32)] = if first {
             &[(0.0, 0.0), (0.2, 1.0), (HOLD, 1.0), (HOLD + FADE, 0.0)]
@@ -660,12 +688,23 @@ pub struct Hud {
     until: Instant,
     geometry: Geometry,
     animate: bool,
+    labeled: bool,
 }
 
 impl Hud {
     /// Shows `kind`; `None` (and a line in the log) if it could not be built.
     pub fn show(gfx: &Gfx, kind: Kind, animate: bool) -> Option<Self> {
-        match Self::build(gfx, kind, animate) {
+        Self::show_labeled(gfx, kind, None, animate)
+    }
+
+    /// Like `show`, with a short text (network or device name) next to the icon.
+    pub fn show_labeled(
+        gfx: &Gfx,
+        kind: Kind,
+        label: Option<&str>,
+        animate: bool,
+    ) -> Option<Self> {
+        match Self::build(gfx, kind, label, animate) {
             Ok(hud) => Some(hud),
             Err(error) => {
                 whirlpool_shell::log::line(&format!("hud: {error:#}"));
@@ -680,13 +719,13 @@ impl Hud {
 
     /// Whether `kind` can replace the picture without a new window.
     pub fn can_update(&self, kind: Kind) -> bool {
-        self.kind.same_layout(kind)
+        !self.labeled && self.kind.same_layout(kind)
     }
 
     /// Shows a new value in the same window: the fill glides from where it was.
     pub fn update(&mut self, gfx: &Gfx, kind: Kind) {
         let from = self.kind.fraction().unwrap_or(0.0);
-        match build_scene(gfx, kind, self.geometry, from, false, self.animate) {
+        match build_scene(gfx, kind, self.geometry, from, false, self.animate, None) {
             Ok(root) => {
                 if self.target.SetRoot(&root).is_ok() {
                     self.kind = kind;
@@ -697,9 +736,17 @@ impl Hud {
         }
     }
 
-    fn build(gfx: &Gfx, kind: Kind, animate: bool) -> Result<Self> {
+    fn build(gfx: &Gfx, kind: Kind, label: Option<&str>, animate: bool) -> Result<Self> {
         let monitor = whirlpool_shell::system::primary_monitor().context("no monitor")?;
-        let g = Geometry::new(kind, monitor.scale.max(1.0));
+        let scale = monitor.scale.max(1.0);
+        let text = match label.filter(|text| !text.is_empty() && kind.fraction().is_none()) {
+            Some(text) => Some(gfx.text_brush_fitted(text, scale, 13.0, true, Ink::Light, 220.0 * scale)?),
+            None => None,
+        };
+        let mut g = Geometry::new(kind, scale);
+        if let Some(text) = &text {
+            g = g.with_label(text.width);
+        }
         let (width, height) = (g.width as i32, g.height as i32);
         let left = (monitor.work_left + monitor.work_right) / 2 - width / 2;
         let bottom = monitor.work_bottom - (28.0 * g.s) as i32 + g.pad as i32;
@@ -717,7 +764,7 @@ impl Hud {
                     .cast::<ICompositorDesktopInterop>()?
                     .CreateDesktopWindowTarget(hwnd, true)?
             };
-            target.SetRoot(&build_scene(gfx, kind, g, 0.0, true, animate)?)?;
+            target.SetRoot(&build_scene(gfx, kind, g, 0.0, true, animate, text.as_ref())?)?;
             Ok(target)
         };
         let target = match built() {
@@ -741,6 +788,7 @@ impl Hud {
             until: deadline(),
             geometry: g,
             animate,
+            labeled: text.is_some(),
         })
     }
 }

@@ -949,6 +949,7 @@ struct App {
     /// Until then, a stock volume flyout that appears is hidden (fallback).
     flyout_guard_until: Option<Instant>,
     hud_network: status::Network,
+    hud_ssid: Option<String>,
     hud_bluetooth: Option<bool>,
     bluetooth_watch: Option<BluetoothWatch>,
     network_watch: Option<status::NetworkWatch>,
@@ -2999,12 +3000,17 @@ impl App {
     /// Shows (or updates) the HUD for `kind`, unless the user turned them off,
     /// a full-screen program owns the screen, or the matching bar popup is open.
     fn show_hud(&mut self, kind: hud::Kind) {
+        self.show_hud_labeled(kind, None);
+    }
+
+    /// Shows a HUD with a short label (network or device name). A labelled pill gets its own window.
+    fn show_hud_labeled(&mut self, kind: hud::Kind, label: Option<&str>) {
         if !self.config.hud_enabled || self.fullscreen {
             return;
         }
         match &mut self.hud {
-            Some(hud) if hud.can_update(kind) => hud.update(&self.gfx, kind),
-            slot => *slot = hud::Hud::show(&self.gfx, kind, animations_enabled()),
+            Some(hud) if label.is_none() && hud.can_update(kind) => hud.update(&self.gfx, kind),
+            slot => *slot = hud::Hud::show_labeled(&self.gfx, kind, label, animations_enabled()),
         }
         if self.hud.is_some() {
             // SAFETY: A timer on our own window; `hud_tick` ends it with the HUD.
@@ -3065,16 +3071,32 @@ impl App {
         Ok(())
     }
 
-    /// Wi-Fi connected or lost. Signal-strength wobble and wired changes show nothing.
+    /// Wi-Fi connected, switched to another network, or lost. Signal-strength wobble and wired
+    /// changes show nothing. A connection shows "Connected to <name>".
     fn network_changed(&mut self) -> Result<()> {
         use status::Network;
         let now = status::network();
+        let ssid = status::wifi_ssid();
         let before = std::mem::replace(&mut self.hud_network, now);
+        let ssid_before = std::mem::replace(&mut self.hud_ssid, ssid.clone());
         match (before, now) {
             (Network::Offline, Network::Wifi { bars, .. }) => {
-                self.show_hud(hud::Kind::Wifi {
-                    bars: bars.clamp(1, 4),
-                });
+                let label = ssid.map(|name| format!("Connected to {name}"));
+                self.show_hud_labeled(
+                    hud::Kind::Wifi {
+                        bars: bars.clamp(1, 4),
+                    },
+                    label.as_deref(),
+                );
+            }
+            (Network::Wifi { .. }, Network::Wifi { bars, .. }) if ssid.is_some() && ssid != ssid_before => {
+                let label = ssid.map(|name| format!("Connected to {name}"));
+                self.show_hud_labeled(
+                    hud::Kind::Wifi {
+                        bars: bars.clamp(1, 4),
+                    },
+                    label.as_deref(),
+                );
             }
             (Network::Wifi { .. }, Network::Offline) => {
                 self.show_hud(hud::Kind::Wifi { bars: 0 });
@@ -3119,6 +3141,16 @@ impl App {
                 } else {
                     whirlpool_config::ChargingStyle::Edge
                 });
+                return;
+            }
+            // Preview hooks for the labelled pills (the capture driver and `whirlpool --hud`):
+            // 6 shows "Connected to Sakura_5G", 7 shows "AirPods Pro connected".
+            6 => {
+                self.show_hud_labeled(hud::Kind::Wifi { bars: 4 }, Some("Connected to Sakura_5G"));
+                return;
+            }
+            7 => {
+                self.show_hud_labeled(hud::Kind::Bluetooth { on: true }, Some("AirPods Pro connected"));
                 return;
             }
             _ => return,
@@ -6455,6 +6487,7 @@ pub fn run() -> Result<()> {
             media_keys: None,
             flyout_guard_until: None,
             hud_network: status::network(),
+            hud_ssid: status::wifi_ssid(),
             hud_bluetooth: None,
             bluetooth_watch: None,
             network_watch: None,

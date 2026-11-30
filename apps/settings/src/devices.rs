@@ -33,6 +33,44 @@ pub struct Device {
     pub connected: bool,
 }
 
+/// `WHIRLPOOL_DEMO_DEVICES=1` replaces the lists with sample data so the inline pages can be
+/// photographed on a machine with no radios (the CI runner). Never set in normal use.
+fn demo() -> bool {
+    std::env::var_os("WHIRLPOOL_DEMO_DEVICES").is_some()
+}
+
+fn demo_networks() -> Vec<Network> {
+    [
+        ("Sakura_5G", 4, true, true),
+        ("Home_Ultra_5G", 3, true, false),
+        ("Office_Fiber", 3, true, false),
+        ("Cafe_Guest", 2, false, false),
+    ]
+    .into_iter()
+    .map(|(ssid, bars, secure, connected)| Network {
+        ssid: ssid.to_string(),
+        bars,
+        secure,
+        connected,
+    })
+    .collect()
+}
+
+fn demo_devices() -> Vec<Device> {
+    [
+        ("AirPods Pro", true),
+        ("Sony WH-1000XM5", false),
+        ("Keychron K2", false),
+    ]
+    .into_iter()
+    .map(|(name, connected)| Device {
+        id: name.to_string(),
+        name: name.to_string(),
+        connected,
+    })
+    .collect()
+}
+
 fn init_com() {
     // SAFETY: Plain COM initialization of this worker thread; a repeat call or a different
     // apartment already in place is reported and ignored.
@@ -63,6 +101,9 @@ fn current_ssid() -> Option<String> {
 
 /// The networks in range, the connected one first, then by signal.
 pub fn networks() -> Vec<Network> {
+    if demo() {
+        return demo_networks();
+    }
     init_com();
     scan().unwrap_or_default()
 }
@@ -96,6 +137,9 @@ fn scan() -> Result<Vec<Network>> {
 
 /// Joins `ssid` (open, or one Windows already has a profile for). True when it connected.
 pub fn connect(ssid: &str) -> bool {
+    if demo() {
+        return !ssid.is_empty();
+    }
     init_com();
     let run = || -> Result<bool> {
         let Some(adapter) = adapter()? else {
@@ -117,6 +161,9 @@ pub fn connect(ssid: &str) -> bool {
 
 /// The paired Bluetooth devices, connected ones first.
 pub fn devices() -> Vec<Device> {
+    if demo() {
+        return demo_devices();
+    }
     init_com();
     paired().unwrap_or_default()
 }
@@ -148,6 +195,9 @@ fn paired() -> Result<Vec<Device>> {
 /// Asks Windows to reach a paired device by reading its services, which makes it connect when
 /// it is in range. Best effort: returns whether it is connected afterwards.
 pub fn wake(id: &str) -> bool {
+    if demo() {
+        return !id.is_empty();
+    }
     init_com();
     let run = || -> Result<bool> {
         let device = BluetoothDevice::FromIdAsync(&HSTRING::from(id))?.join()?;

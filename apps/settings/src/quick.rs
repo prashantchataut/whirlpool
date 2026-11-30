@@ -271,6 +271,7 @@ enum Picked {
 }
 
 pub struct Quick {
+    preopened: bool,
     page: Option<Page>,
     networks: Vec<Network>,
     devices: Vec<Device>,
@@ -327,6 +328,7 @@ impl Quick {
             .and_then(AudioWatch::volume)
             .map_or((0.5, false), |v| (f32::from(v.percent) / 100.0, v.muted));
         Self {
+            preopened: false,
             page: None,
             networks: Vec::new(),
             devices: Vec::new(),
@@ -1295,6 +1297,15 @@ impl eframe::App for Quick {
 
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        // `WHIRLPOOL_QUICK_PAGE=wifi|bluetooth` opens that inline page once (capture driver only).
+        if !self.preopened {
+            self.preopened = true;
+            match std::env::var("WHIRLPOOL_QUICK_PAGE").as_deref() {
+                Ok("wifi") => self.open_page(Page::Wifi, &ctx),
+                Ok("bluetooth") => self.open_page(Page::Bluetooth, &ctx),
+                _ => {}
+            }
+        }
         // The panel is always dark glass over the blurred screen, whatever the app theme is.
         let dark = true;
         let p = Palette::for_mode(true);

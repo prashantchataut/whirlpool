@@ -166,7 +166,11 @@ fn main() -> Result<()> {
                 "wifi" => (3, value),
                 "bluetooth" => (4, value),
                 "charge" => (5, value),
-                _ => bail!("whirlpool --hud volume|muted|brightness|wifi|bluetooth|charge <value>"),
+                "wifi-name" => (6, value),
+                "bluetooth-name" => (7, value),
+                _ => bail!(
+                    "whirlpool --hud volume|muted|brightness|wifi|bluetooth|charge|wifi-name|bluetooth-name <value>"
+                ),
             };
             app::request_hud(code, value);
             Ok(())
