@@ -29,7 +29,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            xvfb imagemagick fonts-dejavu-core libgl1 libglx0 libglx-mesa0 libgl1-mesa-dri libegl1 libegl-mesa0 libx11-xcb1 libxcb1 libx11-6 libxkbcommon0 libfontconfig1
+            xvfb imagemagick fonts-dejavu-core libxkbcommon-x11-0 libgl1 libglx0 libglx-mesa0 libgl1-mesa-dri libegl1 libegl-mesa0 libx11-xcb1 libxcb1 libx11-6 libxkbcommon0 libfontconfig1
       - name: Render the v4.7 screens
         shell: bash
         run: |
