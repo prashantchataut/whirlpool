@@ -8,14 +8,12 @@
 
 use std::cell::{Cell, RefCell};
 
-use windows::{
-    Win32::{
-        Media::Audio::{
-            Endpoints::IAudioMeterInformation, IMMDeviceEnumerator, MMDeviceEnumerator, eConsole,
-            eRender,
-        },
-        System::Com::{CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx},
+use windows::Win32::{
+    Media::Audio::{
+        Endpoints::IAudioMeterInformation, IMMDeviceEnumerator, MMDeviceEnumerator, eConsole,
+        eRender,
     },
+    System::Com::{CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx},
 };
 
 thread_local! {
