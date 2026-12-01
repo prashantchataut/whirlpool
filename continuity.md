@@ -13,6 +13,10 @@ A standalone dock and menu bar for Windows 10/11. Two native Rust executables, n
 - `crates/whirlpool-config`: settings schema and persistence (`%APPDATA%\Whirlpool\config.json`)
 - `site/`: the website (Vite + React + Tailwind), deployed to GitHub Pages
 
+## Session 17 (release 4.6.0)
+
+Native Linux only for tests and renders (`cargo test -p whirlpool-core -p whirlpool-config`, `scripts/render-v46.sh` for `screenshots/v46-0N-*.jpg`). The sandbox has 2 GB of RAM and no swap: `cargo check --target x86_64-pc-windows-msvc` for the `windows` crate takes all of it, so the Windows crates (`apps/dock`, `apps/settings`) are compiled only by GitHub Actions. What changed is listed in `CHANGELOG.md` 4.6.0, including what was not done (single layered-window island, resting notch, native bottom bar, DDC brightness). `crates/whirlpool-core/src/netinfo.rs` holds the new multi-adapter parser; `apps/settings/src/quick.rs` the net poll and brightness worker; `apps/dock/src/hud.rs` the top-centre HUD with hit-testing; `apps/dock/src/app.rs` `island_collapse_when_left`.
+
 ## Session 16 (PR #24, release 4.5.0)
 
 PR #23 had already been merged when this session started (main `de6bff7`, no `v4.5.0` tag yet), so the UI polish went in as a follow-up PR and the tag is cut on its merge commit. Native Linux only for tests and renders: `cargo test -p whirlpool-core -p whirlpool-config` and `scripts/render-v45.sh` (builds `tools/qs-preview`, runs it under Xvfb with `LIBGL_ALWAYS_SOFTWARE=1`, writes `screenshots/v45-0N-*.jpg`). The Windows crates (`apps/settings`, `apps/dock`) were compiled only by GitHub Actions.

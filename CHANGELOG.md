@@ -1,3 +1,13 @@
+## 4.6.0
+
+- Wi-Fi no longer reads "Not connected" while connected: `netsh wlan show interfaces` is split into one block per adapter (a Wi-Fi Direct virtual adapter often leads), `BSSID` is never taken for `SSID`, `State` is matched case- and spacing-insensitively (a localized state is judged by signal), CRLF output is handled, and when netsh finds nothing the WinRT connection profile and then `Get-NetConnectionProfile` name the network. Unit tests cover multi-adapter, Windows 11 and CRLF output.
+- Quick settings reads Wi-Fi and Bluetooth on a background thread at once and every 5 s into an `Arc<Mutex<NetSnapshot>>`; the last connected network and devices are kept in `net_cache.json` (ignored after 15 min) so the tiles show them as soon as the panel opens.
+- Brightness drag: the level goes into an `AtomicU8` that one worker thread reads (newest value only) and applies with the driver ioctl; only if that fails does it write to one long-lived PowerShell over stdin. No process is started per slider tick. The state file is no longer written on every drag frame (debounced to 400 ms).
+- Volume and brightness HUD shrunk from 316x60 to 228x38 (26 px track, 22 px thumb with a 12 px glyph, percentage on the right), hung from the top-centre slot 6 px below the screen edge, closes after 1.5 s. The window answers `WM_NCHITTEST` with `HTCLIENT` on the pill and `HTTRANSPARENT` on its shadow margin.
+- Dynamic Island: resting 148x30, Wi-Fi and Bluetooth notices close after 2.5 s, the charging scene after 3.0 s, and the expanded card folds back 350 ms after the pointer leaves it (4 s if it never came onto it). The island window is anchored at the same 6 px top slot as the HUD.
+
+Not done in this release: the island and the HUD are still two overlay windows (not one `UpdateLayeredWindow` canvas), there is no always-visible resting notch, the native bottom bar was not rebuilt, and external-monitor (DDC/CI) brightness is not added.
+
 ## 4.5.0
 
 - Wi-Fi lists only networks in radio range; saved profiles only mark in-range rows. Bluetooth lists only real paired or connected devices (Win32 Bluetooth API). All demo networks and devices are gone from the app.

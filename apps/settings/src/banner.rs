@@ -67,7 +67,7 @@ pub struct Scene<'a> {
     pub max_width: f32,
     /// A connected Bluetooth device (name, battery), for the resting island and the status pill.
     pub bt_device: Option<(&'a str, Option<u8>)>,
-    /// `Some(height)` draws a real-size desktop (island 168x34, bar 52) instead of a miniature.
+    /// `Some(height)` draws a real-size desktop (island 148x30, bar 52) instead of a miniature.
     pub desktop_height: Option<f32>,
 }
 
@@ -170,7 +170,7 @@ impl Banner {
         if let Some(texture) = &self.texture {
             let at = pos2(
                 rect.center().x - (360.0 / 2.0 + dynisland::MARGIN) * k,
-                rect.top() + (8.0 - dynisland::MARGIN) * k,
+                rect.top() + (6.0 - dynisland::MARGIN) * k,
             );
             let size = vec2(canvas.width as f32 / ppp, canvas.height as f32 / ppp);
             inner.image(

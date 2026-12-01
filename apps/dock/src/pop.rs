@@ -33,7 +33,8 @@ use crate::{
 };
 
 /// Logical pixels between the screen's top edge and the island.
-const TOP_GAP: f32 = 8.0;
+/// Shared with the volume and brightness pill, so both open from the same top-centre slot.
+pub(crate) const TOP_GAP: f32 = 6.0;
 
 pub struct Pop {
     hwnd: HWND,

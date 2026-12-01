@@ -11,11 +11,16 @@
 
 use std::{
     env, fs,
+    io::Write,
     os::windows::process::CommandExt,
     path::PathBuf,
-    process::{Command, Stdio},
-    sync::mpsc::{self, Receiver, Sender},
-    thread,
+    process::{Child, Command, Stdio},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicU8, Ordering},
+        mpsc::{self, Receiver, Sender},
+    },
+    thread::{self, Thread},
     time::{Duration, Instant},
 };
 
@@ -26,7 +31,7 @@ use whirlpool_core::{
     netinfo::{self, Bluetooth, Wifi},
     tint,
 };
-use whirlpool_shell::{imagery, launcher, status::AudioWatch, system};
+use whirlpool_shell::{brightness, imagery, launcher, status, status::AudioWatch, system};
 use windows::{
     Devices::Radios::{Radio, RadioKind, RadioState},
     Win32::{
@@ -132,13 +137,210 @@ $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq
 function Await($op, $type) { $t = $asTask.MakeGenericMethod($type).Invoke($null, @($op)); \
 $t.Wait(-1) | Out-Null; $t.Result }; ";
 
+/// Wi-Fi as it is right now. The connected network comes from, in order: every adapter block of
+/// `netsh wlan show interfaces`; the WinRT connection profile (no subprocess, works on localized
+/// Windows); the PowerShell active profile. Whichever finds it, that exact SSID leads the list
+/// marked connected, whether or not the scan lists it.
 pub(crate) fn read_wifi() -> Wifi {
-    let active = netinfo::parse_interfaces(&exec("netsh", &["wlan", "show", "interfaces"]));
+    let mut active = netinfo::parse_interfaces(&exec("netsh", &["wlan", "show", "interfaces"]));
+    if active.is_none() {
+        let profile = status::wifi_ssid().or_else(|| {
+            netinfo::parse_profile_name(&powershell(
+                "Get-NetConnectionProfile | Where-Object { $_.InterfaceAlias -match 'Wi-?Fi|WLAN|Wireless' } \
+                 | Select-Object -First 1 -ExpandProperty Name",
+            ))
+        });
+        active = netinfo::connected_ssid(None, profile);
+    }
     // Windows with Location Services off answers the scan with nothing; the merge covers that.
     let scanned =
         netinfo::parse_networks(&exec("netsh", &["wlan", "show", "networks", "mode=bssid"]));
     let profiles = netinfo::parse_profiles(&exec("netsh", &["wlan", "show", "profiles"]));
     netinfo::merge_wifi(active, scanned, &profiles)
+}
+
+fn unix_millis() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64)
+}
+
+/// The last connected Wi-Fi network and Bluetooth devices, kept on disk so a freshly opened panel
+/// shows them at once while the real read runs behind it.
+#[derive(Default, Serialize, Deserialize)]
+#[serde(default)]
+struct NetCache {
+    ssid: Option<String>,
+    signal: u8,
+    bluetooth: Vec<String>,
+    read_at: u64,
+}
+
+/// Longest a cached connection is shown before it is ignored, milliseconds.
+const NET_CACHE_MAX_AGE: u64 = 15 * 60 * 1000;
+
+fn net_cache_path() -> PathBuf {
+    whirlpool_config::default_path().with_file_name("net_cache.json")
+}
+
+fn load_net_cache() -> netinfo::NetSnapshot {
+    let cache: NetCache = fs::read_to_string(net_cache_path())
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default();
+    if cache.read_at == 0 || unix_millis().saturating_sub(cache.read_at) > NET_CACHE_MAX_AGE {
+        return netinfo::NetSnapshot::default();
+    }
+    let entries: Vec<netinfo::BtEntry> = cache
+        .bluetooth
+        .into_iter()
+        .map(|name| netinfo::BtEntry {
+            name,
+            connected: true,
+            remembered: true,
+            battery: None,
+        })
+        .collect();
+    netinfo::NetSnapshot {
+        wifi: netinfo::merge_wifi(cache.ssid.map(|ssid| (ssid, cache.signal)), Vec::new(), &[]),
+        bluetooth: netinfo::merge_bluetooth(&entries),
+        read_at: 0,
+    }
+}
+
+fn save_net_cache(snapshot: &netinfo::NetSnapshot) {
+    let cache = NetCache {
+        ssid: snapshot
+            .wifi
+            .connected
+            .and_then(|i| snapshot.wifi.networks.get(i))
+            .map(|n| n.ssid.clone()),
+        signal: snapshot
+            .wifi
+            .connected
+            .and_then(|i| snapshot.wifi.networks.get(i))
+            .map_or(0, |n| n.signal),
+        bluetooth: snapshot
+            .bluetooth
+            .devices
+            .iter()
+            .filter(|d| d.connected)
+            .map(|d| d.name.clone())
+            .collect(),
+        read_at: snapshot.read_at,
+    };
+    if let Ok(text) = serde_json::to_string(&cache) {
+        let _ = fs::write(net_cache_path(), text);
+    }
+}
+
+/// Reads Wi-Fi and Bluetooth now, then every 5 seconds, into `shared`. Never touches the UI
+/// thread; the panel copies the newest snapshot out when `read_at` changes.
+fn spawn_net_poll(shared: Arc<Mutex<netinfo::NetSnapshot>>, ctx: egui::Context) {
+    thread::spawn(move || {
+        loop {
+            let wifi = read_wifi();
+            let snapshot = netinfo::NetSnapshot {
+                wifi,
+                bluetooth: read_bluetooth(),
+                read_at: unix_millis(),
+            };
+            save_net_cache(&snapshot);
+            if let Ok(mut slot) = shared.lock() {
+                *slot = snapshot;
+            }
+            ctx.request_repaint();
+            thread::sleep(Duration::from_secs(5));
+        }
+    });
+}
+
+/// A single long-lived PowerShell fed over stdin, used only when the driver call cannot set the
+/// brightness (an external monitor or WMI-only panel). One process for the whole session:
+/// a slider drag is a few lines of input, never a process start per tick.
+struct PowerShellPipe {
+    child: Option<Child>,
+}
+
+impl PowerShellPipe {
+    fn run(&mut self, line: &str) {
+        for _ in 0..2 {
+            if self.child.is_none() {
+                self.child = Command::new("powershell.exe")
+                    .args(["-NoProfile", "-NoLogo", "-NonInteractive", "-Command", "-"])
+                    .creation_flags(NO_WINDOW)
+                    .stdin(Stdio::piped())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .spawn()
+                    .ok();
+            }
+            let Some(child) = &mut self.child else {
+                return;
+            };
+            let sent = child.stdin.as_mut().is_some_and(|stdin| {
+                writeln!(stdin, "{line}")
+                    .and_then(|()| stdin.flush())
+                    .is_ok()
+            });
+            if sent {
+                return;
+            }
+            // The process died: start a new one and send the line again.
+            let _ = child.kill();
+            self.child = None;
+        }
+    }
+}
+
+impl Drop for PowerShellPipe {
+    fn drop(&mut self) {
+        if let Some(child) = &mut self.child {
+            let _ = child.kill();
+        }
+    }
+}
+
+/// Latest-value brightness worker. The slider writes the newest level into `target` and wakes the
+/// worker; a level that is overtaken before the worker gets to it is never applied.
+struct BrightnessWorker {
+    target: Arc<AtomicU8>,
+    thread: Thread,
+}
+
+/// "No new level" marker in `target`.
+const NO_LEVEL: u8 = 255;
+
+impl BrightnessWorker {
+    fn start() -> Self {
+        let target = Arc::new(AtomicU8::new(NO_LEVEL));
+        let seen = target.clone();
+        let handle = thread::spawn(move || {
+            let mut pipe = PowerShellPipe { child: None };
+            loop {
+                let level = seen.swap(NO_LEVEL, Ordering::AcqRel);
+                if level == NO_LEVEL {
+                    thread::park();
+                    continue;
+                }
+                // The driver call is a single ioctl (no process, no WMI).
+                if !brightness::set(level) {
+                    pipe.run(&format!(
+                        "(Get-WmiObject -Namespace root/WMI -Class WmiMonitorBrightnessMethods).WmiSetBrightness(1,{level})"
+                    ));
+                }
+            }
+        });
+        Self {
+            target,
+            thread: handle.thread().clone(),
+        }
+    }
+
+    fn set(&self, percent: u8) {
+        self.target.store(percent.min(100), Ordering::Release);
+        self.thread.unpark();
+    }
 }
 
 pub(crate) fn read_bluetooth() -> Bluetooth {
@@ -334,8 +536,6 @@ fn save_kept(model: &Model) {
 
 enum Msg {
     Radios(Radios),
-    Wifi(Wifi),
-    Bluetooth(Bluetooth),
     Brightness(f32),
     Displays(Vec<String>),
     Wallpaper(Option<tint::Profile>),
@@ -348,7 +548,11 @@ pub struct Quick {
     audio: Option<AudioWatch>,
     rx: Receiver<Msg>,
     tx: Sender<Msg>,
-    brightness_tx: Sender<u8>,
+    brightness: BrightnessWorker,
+    net: Arc<Mutex<netinfo::NetSnapshot>>,
+    net_seen: u64,
+    kept_dirty: bool,
+    last_kept: Instant,
     started: Instant,
     focused_once: bool,
     last_battery: Instant,
@@ -403,8 +607,13 @@ impl Quick {
             }};
         }
         work!(|send: &dyn Fn(Msg)| send(Msg::Radios(read_radios())));
-        work!(|send: &dyn Fn(Msg)| send(Msg::Wifi(read_wifi())));
-        work!(|send: &dyn Fn(Msg)| send(Msg::Bluetooth(read_bluetooth())));
+        // Wi-Fi and Bluetooth: what was connected last time shows at once; the background poll
+        // replaces it with the real state straight away and again every 5 seconds.
+        let cached = load_net_cache();
+        model.wifi = cached.wifi.clone();
+        model.bt = cached.bluetooth.clone();
+        let net = Arc::new(Mutex::new(cached));
+        spawn_net_poll(net.clone(), ctx.clone());
         work!(|send: &dyn Fn(Msg)| {
             if let Some(b) = read_brightness() {
                 send(Msg::Brightness(b));
@@ -447,19 +656,6 @@ impl Quick {
             send(Msg::Wallpaper(profile));
         });
 
-        // Brightness changes while dragging arrive in bursts; the worker applies the newest.
-        let (brightness_tx, brightness_rx) = mpsc::channel::<u8>();
-        thread::spawn(move || {
-            while let Ok(mut level) = brightness_rx.recv() {
-                while let Ok(newer) = brightness_rx.recv_timeout(Duration::from_millis(180)) {
-                    level = newer;
-                }
-                let _ = powershell(&format!(
-                    "(Get-WmiObject -Namespace root/WMI -Class WmiMonitorBrightnessMethods).WmiSetBrightness(1,{level})"
-                ));
-            }
-        });
-
         Self {
             model,
             look: Look::sakura(),
@@ -467,7 +663,11 @@ impl Quick {
             audio,
             rx,
             tx,
-            brightness_tx,
+            brightness: BrightnessWorker::start(),
+            net,
+            net_seen: 0,
+            kept_dirty: false,
+            last_kept: Instant::now(),
             started: Instant::now(),
             focused_once: false,
             last_battery: Instant::now(),
@@ -492,6 +692,9 @@ impl Quick {
 
     /// Carries out what the panel asked for. The model is already showing the new state.
     fn apply(&mut self, event: Event, ctx: &egui::Context) {
+        // A slider drag sends an event on every frame. The level is already in the model (the
+        // thumb follows the pointer); writing the state file on each one would stall the drag.
+        let slider = matches!(event, Event::Brightness(_) | Event::Volume(_));
         match event {
             Event::WifiPower(on) => {
                 self.background(ctx, move || set_radios(&[RadioKind::WiFi], on))
@@ -538,9 +741,7 @@ impl Quick {
             }
             Event::BatterySaver(on) => self.background(ctx, move || set_battery_saver(on)),
             Event::Share(share) => self.background(ctx, move || set_share(share)),
-            Event::Brightness(v) => {
-                let _ = self.brightness_tx.send((v * 100.0).round() as u8);
-            }
+            Event::Brightness(v) => self.brightness.set((v * 100.0).round() as u8),
             Event::Volume(v) => {
                 if let Some(audio) = &mut self.audio {
                     let _ = audio.set_percent((v * 100.0).round() as u8);
@@ -562,10 +763,36 @@ impl Quick {
                 Self::close(ctx);
             }
         }
-        save_kept(&self.model);
+        if slider {
+            self.kept_dirty = true;
+        } else {
+            save_kept(&self.model);
+            self.kept_dirty = false;
+            self.last_kept = Instant::now();
+        }
+    }
+
+    fn flush_kept(&mut self, ctx: &egui::Context) {
+        if !self.kept_dirty {
+            return;
+        }
+        if self.last_kept.elapsed() >= Duration::from_millis(400) {
+            save_kept(&self.model);
+            self.kept_dirty = false;
+            self.last_kept = Instant::now();
+        } else {
+            ctx.request_repaint_after(Duration::from_millis(420));
+        }
     }
 
     fn receive(&mut self) {
+        if let Ok(snapshot) = self.net.lock()
+            && snapshot.read_at != self.net_seen
+        {
+            self.net_seen = snapshot.read_at;
+            self.model.wifi = snapshot.wifi.clone();
+            self.model.bt = snapshot.bluetooth.clone();
+        }
         while let Ok(msg) = self.rx.try_recv() {
             match msg {
                 Msg::Radios(r) => {
@@ -577,8 +804,6 @@ impl Quick {
                     }
                     self.model.airplane = r.wifi == Some(false) && r.bluetooth == Some(false);
                 }
-                Msg::Wifi(w) => self.model.wifi = w,
-                Msg::Bluetooth(b) => self.model.bt = b,
                 Msg::Brightness(b) => self.model.brightness = b,
                 Msg::Displays(list) => {
                     self.model.displays = list;
@@ -593,6 +818,14 @@ impl Quick {
                     }
                 }
             }
+        }
+    }
+}
+
+impl Drop for Quick {
+    fn drop(&mut self) {
+        if self.kept_dirty {
+            save_kept(&self.model);
         }
     }
 }
@@ -662,6 +895,7 @@ impl eframe::App for Quick {
         for event in events {
             self.apply(event, &ctx);
         }
+        self.flush_kept(&ctx);
         if appear < 1.0 {
             ctx.request_repaint();
         } else if !self.trimmed && self.started.elapsed() > Duration::from_millis(1500) {
