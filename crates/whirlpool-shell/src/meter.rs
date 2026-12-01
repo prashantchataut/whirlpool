@@ -33,24 +33,6 @@ fn sample() -> Option<[f32; 4]> {
     None
 }
 
-/// Four bars from the per-channel peaks, each the loudest of its slice of the channels.
-fn spread(channels: &[f32]) -> [f32; 4] {
-    if channels.len() <= 1 {
-        return [channels.first().copied().unwrap_or(0.0); 4];
-    }
-    let mut out = [0.0f32; 4];
-    for (index, slot) in out.iter_mut().enumerate() {
-        let start = index * channels.len() / 4;
-        let end = ((index + 1) * channels.len() / 4).max(start + 1);
-        *slot = channels[start..end.min(channels.len())]
-            .iter()
-            .copied()
-            .fold(0.0, f32::max)
-            .clamp(0.0, 1.0);
-    }
-    out
-}
-
 /// Peak of the default render endpoint right now, one value per bar, 0.0 to 1.0.
 ///
 /// `None` when the device cannot be read; callers treat that as silence and the meter
