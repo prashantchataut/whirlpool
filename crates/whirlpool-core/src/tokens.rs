@@ -34,12 +34,13 @@ impl Budget {
     }
 }
 
-/// Volume and brightness pill: an icon, a track and a number.
+/// Volume and brightness pill: the adaptive pill from quick settings. A fat 248 x 44
+/// inner track, a 38 px frosted thumb with the glyph inside, and a tabular percentage.
 pub const HUD_PILL: Budget = Budget {
-    width: 200.0,
-    height: 40.0,
-    max_width: 210.0,
-    max_height: 44.0,
+    width: 316.0,
+    height: 60.0,
+    max_width: 320.0,
+    max_height: 64.0,
 };
 pub const HUD_ICON: f32 = 16.0;
 pub const HUD_TRACK: f32 = 4.0;
@@ -61,9 +62,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_pill_budget_is_met_and_is_tighter_than_the_old_300_by_56() {
+    fn the_pill_budget_is_met_and_matches_the_quick_settings_pill() {
         assert!(HUD_PILL.allows(HUD_PILL.width, HUD_PILL.height));
-        assert!(HUD_PILL.max_width <= 210.0 && HUD_PILL.max_height <= 44.0);
+        assert_eq!(HUD_PILL.width, 316.0);
+        assert_eq!(HUD_PILL.height, 60.0);
+        assert!(HUD_PILL.max_width <= 320.0 && HUD_PILL.max_height <= 64.0);
     }
 
     #[test]

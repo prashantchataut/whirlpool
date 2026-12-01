@@ -133,6 +133,11 @@ pub struct Config {
     pub clock_place: String,
     /// A large clock and date on the desktop, behind the windows.
     pub desktop_clock: bool,
+    /// The Dynamic Island: a spring-animated pill at the top centre of the primary monitor.
+    /// Compact it shows the media waveform (or the clock) and the battery; it opens on real
+    /// events (charger, Wi-Fi, Bluetooth) and on click or hover it expands to Now Playing.
+    /// Off removes the pill entirely; the menu bar island from `menu_bar_music` is separate.
+    pub dynamic_island: bool,
     /// Show a running focus timer as a pill beside the island.
     pub focus_island: bool,
     /// Focus timer lengths in minutes: focus, short break, long break.
@@ -943,6 +948,7 @@ impl Default for Config {
             lyrics: false,
             clock_place: "bar".to_owned(),
             desktop_clock: false,
+            dynamic_island: true,
             focus_island: true,
             focus_minutes: 25,
             focus_short_minutes: 5,

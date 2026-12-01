@@ -58,6 +58,11 @@ pub struct Track {
 }
 
 impl Track {
+    /// Identity of the session+track; changes when either does.
+    pub(crate) fn generation(&self) -> u64 {
+        self.generation
+    }
+
     /// Where the player is now: the position it reported, plus the time since we read it.
     pub fn position_ms(&self) -> u64 {
         let moved = match (self.playing, self.stamp) {

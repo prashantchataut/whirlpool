@@ -18,7 +18,7 @@ use std::{
         atomic::{AtomicIsize, AtomicU8, Ordering},
     },
     thread,
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 use anyhow::{Context, Result};
@@ -103,7 +103,7 @@ use crate::{
     folder_menu,
     gfx::{Gfx, LabelBrush},
     group_view::{DragGhost, GroupItem, GroupView, Placement, Released},
-    hud, mascot,
+    hud, island, mascot,
     menu::{self, MenuItem},
     menubar::{self, MenuBar, MenuBarWidgets},
     multi_window_view::{self, MultiWindowView},
@@ -270,6 +270,10 @@ const MASCOT_POLL_MS: u32 = 50;
 const EDGE_TIMER: usize = 15;
 /// While a volume, brightness, Wi-Fi or Bluetooth HUD is up (about two seconds).
 const HUD_TIMER: usize = 61;
+/// The dynamic island: frame cadence while it animates; slow while it rests.
+const ISLAND_TIMER: usize = 63;
+/// `whirlpool --island-test <state>` posts this to the running dock.
+const ISLAND_COMMAND: u32 = WM_APP + 63;
 /// Looks at the battery once a minute, only while on battery (see `battery_tick`).
 const BATTERY_TIMER: usize = 62;
 const BATTERY_POLL_MS: u32 = 60_000;
@@ -940,6 +944,7 @@ struct App {
     mascot: Option<mascot::Mascot>,
     charge: Option<charge::Charge>,
     /// The volume, brightness, Wi-Fi or Bluetooth pill, while it is up.
+    island: Option<island::Island>,
     hud: Option<hud::Hud>,
     desktop_clock: Option<crate::desktop_clock::DesktopClock>,
     /// What the HUDs last showed, so only a real change shows one.
@@ -4957,6 +4962,61 @@ impl App {
             }
         }
         self.apply_edge_settings();
+        self.apply_island_setting();
+    }
+
+    /// Creates, updates or removes the Dynamic Island to match the settings.
+    fn apply_island_setting(&mut self) {
+        let charging_label = match self.config.charging_style {
+            whirlpool_config::ChargingStyle::Edge => "Glow Edge",
+            whirlpool_config::ChargingStyle::Aurora => "Aurora",
+            whirlpool_config::ChargingStyle::Tide => "Tide",
+            whirlpool_config::ChargingStyle::Bloom => "Bloom",
+        };
+        if !self.config.dynamic_island {
+            self.island = None;
+            // SAFETY: `self.input` is a live window on this UI thread.
+            unsafe {
+                let _ = KillTimer(Some(self.input), ISLAND_TIMER);
+            }
+            return;
+        }
+        let media = self.config.menu_bar_music;
+        let recreate = self
+            .island
+            .as_ref()
+            .is_none_or(|island| !island.matches(charging_label, media));
+        if recreate {
+            self.island = island::Island::create(&self.gfx, charging_label, media);
+        }
+        if self.island.is_some() {
+            let hidden = self.fullscreen;
+            if let Some(island) = &mut self.island {
+                island.set_visible(!hidden);
+            }
+            // SAFETY: `self.input` is a live window on this UI thread.
+            unsafe {
+                SetTimer(Some(self.input), ISLAND_TIMER, 33, None);
+            }
+        }
+    }
+
+    /// Advances the Dynamic Island; re-arms the timer at the returned cadence.
+    fn island_tick(&mut self) -> Result<()> {
+        let mut interval = Duration::from_millis(200);
+        if let Some(island) = &mut self.island {
+            interval = island.tick(&mut self.gfx)?;
+        }
+        let ms = u32::try_from(interval.as_millis()).unwrap_or(16).clamp(16, 1000);
+        // SAFETY: `self.input` is a live window on this UI thread.
+        unsafe {
+            if self.island.is_some() {
+                SetTimer(Some(self.input), ISLAND_TIMER, ms, None);
+            } else {
+                let _ = KillTimer(Some(self.input), ISLAND_TIMER);
+            }
+        }
+        Ok(())
     }
 
     /// The screen edge chosen in Settings.
@@ -5194,6 +5254,9 @@ impl App {
                 crate::recovery::graphics_error(&error);
                 whirlpool_shell::log::line(&format!("visibilidad de la barra superior: {error:#}"));
             }
+        }
+        if let Some(island) = &mut self.island {
+            island.set_visible(!bar_fullscreen);
         }
         // Windows sometimes omits the shell event when a full-screen app
         // closes or switches desktops. Poll only while our UI is hidden.
@@ -5440,6 +5503,23 @@ pub fn menu_bar_audio_changed() {
         app.hud_volume_changed(reading);
         Ok(())
     });
+}
+
+/// `whirlpool --island-test charging|wifi|bluetooth|expand`: shows one of the
+/// Dynamic Island states in the running dock.
+pub fn request_island_test(state: &str) {
+    let code = match state {
+        "charging" => 1,
+        "wifi" => 2,
+        "bluetooth" => 3,
+        _ => 4,
+    };
+    // SAFETY: Searches for the window and posts a message with no pointer in it.
+    unsafe {
+        if let Ok(hwnd) = FindWindowW(WINDOW_CLASS, None) {
+            let _ = PostMessageW(Some(hwnd), ISLAND_COMMAND, WPARAM(code), LPARAM(0));
+        }
+    }
 }
 
 /// `whirlpool --hud volume|brightness|wifi|bluetooth value`: shows a HUD in the running dock.
@@ -5940,6 +6020,19 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) ->
             }
         }
         WM_TIMER if w.0 == BATTERY_TIMER => with_app("batería", App::battery_tick),
+        WM_TIMER if w.0 == ISLAND_TIMER => with_app("island", App::island_tick),
+        ISLAND_COMMAND => with_app("island", |app| {
+            let kind = match w.0 {
+                1 => "charging",
+                2 => "wifi",
+                3 => "bluetooth",
+                _ => "expand",
+            };
+            if let Some(island) = &mut app.island {
+                island.show_test(&app.gfx, kind);
+            }
+            Ok(())
+        }),
         WM_TIMER if w.0 == DESKTOP_CLOCK_TIMER => {
             with_app("reloj del escritorio", App::sync_desktop_clock)
         }
@@ -6012,6 +6105,13 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) ->
                     power::power_setting_changed(l);
                 }
             }
+            let charging = whirlpool_shell::system::battery().is_some_and(|battery| battery.charging);
+            with_app("island", |app| {
+                if let Some(island) = &mut app.island {
+                    island.on_power_changed(&app.gfx, charging);
+                }
+                Ok(())
+            });
             // SAFETY: `hwnd` is our window; scheduling the same timer resets it.
             unsafe { SetTimer(Some(hwnd), REFRESH_TIMER, REFRESH_DELAY_MS, None) };
         }
@@ -6421,6 +6521,7 @@ pub fn run() -> Result<()> {
             thumbnails: Thumbnails::new(visual),
             flights: Vec::new(),
             snapshots: Vec::new(),
+            island: None,
             menubar: None,
             edge_watch: None,
             dock_display: None,

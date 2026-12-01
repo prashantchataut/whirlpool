@@ -60,7 +60,7 @@ pub(crate) fn add_rounded_box(
     clippy::too_many_arguments,
     reason = "Same rectangle/color inputs as add_rounded_box; retain geometry for small UI updates"
 )]
-pub(super) fn retained_rounded_box(
+pub(crate) fn retained_rounded_box(
     compositor: &Compositor,
     layers: &VisualCollection,
     x: f32,
@@ -107,7 +107,7 @@ pub(super) fn retained_rounded_box(
     clippy::too_many_arguments,
     reason = "Typography and placement are chosen together for panel labels"
 )]
-pub(super) fn add_panel_text(
+pub(crate) fn add_panel_text(
     gfx: &Gfx,
     layers: &VisualCollection,
     value: &str,
@@ -137,7 +137,7 @@ pub(super) fn add_panel_text(
     clippy::too_many_arguments,
     reason = "Right-aligned panel labels choose typography and placement together"
 )]
-pub(super) fn add_panel_text_right(
+pub(crate) fn add_panel_text_right(
     gfx: &Gfx,
     layers: &VisualCollection,
     value: &str,

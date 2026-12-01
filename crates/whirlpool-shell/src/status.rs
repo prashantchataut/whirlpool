@@ -40,6 +40,28 @@ fn notify(window: isize, message: u32) {
     }
 }
 
+/// Sets the default speakers to `percent` (and unmutes), without registering any
+/// callbacks. Used by the volume HUD's slider: one-shot endpoint access.
+///
+/// # SAFETY
+/// Must be called on a thread with COM initialized (the UI thread is).
+pub fn set_volume_percent(percent: u8) -> Result<()> {
+    use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
+    // SAFETY: Plain COM calls on a thread with COM initialized.
+    unsafe {
+        let enumerator: IMMDeviceEnumerator =
+            CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
+        let device = enumerator.GetDefaultAudioEndpoint(eRender, eConsole)?;
+        let endpoint: IAudioEndpointVolume = device.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None)?;
+        let scalar = f32::from(percent.min(100)) / 100.0;
+        endpoint.SetMasterVolumeLevelScalar(scalar, std::ptr::null())?;
+        if percent > 0 && endpoint.GetMute()?.as_bool() {
+            endpoint.SetMute(false, std::ptr::null())?;
+        }
+    }
+    Ok(())
+}
+
 /* ---------------------------------------------------------------- Network */
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -134,9 +134,12 @@ fn read_wifi() -> Wifi {
 }
 
 fn read_bluetooth() -> Bluetooth {
+    // `DEVPKEY_Device_Connected` is the property Windows maintains for paired devices; it is
+    // absent (or unreadable) on some drivers, in which case the device shows as paired.
     let text = powershell(
         "Get-PnpDevice -Class Bluetooth -ErrorAction SilentlyContinue | \
-         ForEach-Object { \"$($_.FriendlyName)|$($_.Status)\" }",
+         ForEach-Object { $c = (Get-PnpDeviceProperty -InstanceId $_.InstanceId -KeyName 'DEVPKEY_Device_Connected' -ErrorAction SilentlyContinue).Data; \
+         \"$($_.FriendlyName)|$($_.Status)|$c\" }",
     );
     netinfo::merge_bluetooth(&netinfo::parse_pnp(&text))
 }

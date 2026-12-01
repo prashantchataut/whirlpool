@@ -331,6 +331,26 @@ pub fn battery() -> Option<Battery> {
         })
 }
 
+/// Just the time, `HH:mm` in the 24-hour cycle or the user's cycle when asked.
+#[must_use]
+pub fn clock_hhmm(hour24: Option<bool>) -> String {
+    use windows::Win32::Globalization::GetTimeFormatEx;
+    let mut time = [0u16; 32];
+    // SAFETY: The buffer lives for the call, which writes at most `time.len()` UTF-16 units.
+    let len = unsafe {
+        match hour24.unwrap_or(true) {
+            true => GetTimeFormatEx(None, Default::default(), None, w!("HH:mm"), Some(&mut time)),
+            false => {
+                GetTimeFormatEx(None, Default::default(), None, w!("h:mm tt"), Some(&mut time))
+            }
+        }
+    };
+    if len <= 1 {
+        return String::new();
+    }
+    String::from_utf16_lossy(&time[..(len - 1) as usize])
+}
+
 /// Current date and time in the regional format of the user, e.g. "vie 13 nov  19:42".
 #[must_use]
 pub fn clock_text() -> String {

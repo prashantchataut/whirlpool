@@ -751,8 +751,8 @@ fn tile_grid(
                 // 1 Wi-Fi
                 let ssid = m
                     .wifi
-                    .networks
-                    .get(m.wifi.connected)
+                    .connected
+                    .and_then(|i| m.wifi.networks.get(i))
                     .map_or("Not connected", |n| n.ssid.as_str())
                     .to_owned();
                 let hit = tile(
@@ -775,11 +775,12 @@ fn tile_grid(
                     m.page = Page::Wifi;
                 }
                 // 2 Bluetooth
-                let dev =
-                    m.bt.devices
-                        .get(m.bt.connected)
-                        .map_or("No device", |d| d.name.as_str())
-                        .to_owned();
+                let dev = m
+                    .bt
+                    .connected
+                    .and_then(|i| m.bt.devices.get(i))
+                    .map_or("Not connected", |d| d.name.as_str())
+                    .to_owned();
                 let hit = tile(
                     ui,
                     painter,
@@ -1020,7 +1021,7 @@ fn sub_page(
             let mut pick: Option<usize> = None;
             list_scroll(ui, list, m.wifi.networks.len(), |ui, i, row| {
                 let n = &m.wifi.networks[i];
-                let current = i == m.wifi.connected && m.wifi_on;
+                let current = Some(i) == m.wifi.connected && m.wifi_on;
                 let sub = if current {
                     "Connected, secured".to_owned()
                 } else if n.saved {
@@ -1059,7 +1060,7 @@ fn sub_page(
                 if n.secured && !n.saved {
                     events.push(Event::WifiNeedsPassword(n.ssid));
                 } else {
-                    m.wifi.connected = i;
+                    m.wifi.connected = Some(i);
                     events.push(Event::WifiConnect(n.ssid));
                 }
             }
@@ -1068,6 +1069,14 @@ fn sub_page(
                     list.center(),
                     Align2::CENTER_CENTER,
                     "Wi-Fi is off",
+                    FontId::proportional(13.0),
+                    look.muted,
+                );
+            } else if m.wifi.networks.is_empty() {
+                painter.text(
+                    list.center(),
+                    Align2::CENTER_CENTER,
+                    "No networks in range",
                     FontId::proportional(13.0),
                     look.muted,
                 );
@@ -1081,7 +1090,7 @@ fn sub_page(
             let mut pick: Option<usize> = None;
             list_scroll(ui, list, m.bt.devices.len(), |ui, i, row| {
                 let d = &m.bt.devices[i];
-                let current = i == m.bt.connected && m.bt_on;
+                let current = Some(i) == m.bt.connected && m.bt_on;
                 let sub = device_sub(d, current);
                 let icon = device_icon(d.kind);
                 let r = list_row(
@@ -1103,7 +1112,7 @@ fn sub_page(
                 }
             });
             if let Some(i) = pick {
-                m.bt.connected = i;
+                m.bt.connected = Some(i);
                 events.push(Event::BtConnect(m.bt.devices[i].name.clone()));
             }
             if !m.bt_on {
@@ -1111,6 +1120,14 @@ fn sub_page(
                     list.center(),
                     Align2::CENTER_CENTER,
                     "Bluetooth is off",
+                    FontId::proportional(13.0),
+                    look.muted,
+                );
+            } else if m.bt.devices.is_empty() {
+                painter.text(
+                    list.center(),
+                    Align2::CENTER_CENTER,
+                    "No paired devices found",
                     FontId::proportional(13.0),
                     look.muted,
                 );

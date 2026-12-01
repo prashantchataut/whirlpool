@@ -27,6 +27,7 @@ mod gfx;
 mod group_view;
 mod guard;
 mod hud;
+mod island;
 mod lyrics;
 mod mascot;
 mod media;
@@ -157,6 +158,10 @@ fn main() -> Result<()> {
         ["--studio-apply", id] => std::process::exit(whirlpool_settings::studio_apply(id)),
         ["--overview"] => open_overview(false),
         ["--overview-compat"] => open_overview(true),
+        ["--island-test", state] => {
+            app::request_island_test(state);
+            Ok(())
+        }
         ["--hud", kind, value] => {
             let value = value.parse::<isize>().unwrap_or(0);
             let (code, value) = match *kind {

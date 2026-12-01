@@ -17,7 +17,7 @@ mod ui;
 use std::{fs::File, io::BufReader, sync::Arc};
 
 use eframe::egui::{self, Color32, CornerRadius, Rect, Stroke, StrokeKind, pos2, vec2};
-use whirlpool_core::{glass::Image, netinfo};
+use whirlpool_core::glass::Image;
 
 const W: f32 = 1440.0;
 const H: f32 = 900.0;
@@ -263,8 +263,39 @@ fn main() -> eframe::Result {
                 egui::ColorImage::from_rgba_unmultiplied([shot.width, shot.height], &shot.rgba),
                 egui::TextureOptions::LINEAR,
             );
-            let wifi = netinfo::merge_wifi(Some(("Home_5G_Ultra".into(), 92)), Vec::new(), &[]);
-            let bt = netinfo::merge_bluetooth(&[]);
+            // Demo rows for the screenshot harness only; the production panel never invents these.
+            use whirlpool_core::netinfo::{Bluetooth, Device, DeviceKind, Network, Wifi};
+            let net = |ssid: &str, signal, secured, saved| Network {
+                ssid: ssid.to_owned(),
+                signal,
+                secured,
+                saved,
+                real: true,
+            };
+            let wifi = Wifi {
+                connected: Some(0),
+                networks: vec![
+                    net("Sakura_Studio_5G", 92, true, true),
+                    net("Whirlpool_Mesh_6E", 71, true, true),
+                    net("Office_Fiber_5G", 55, true, false),
+                    net("Cafe_Guest", 38, false, false),
+                    net("iPhone_Hotspot", 24, true, true),
+                ],
+            };
+            let dev = |name: &str, battery, kind| Device {
+                name: name.to_owned(),
+                battery,
+                kind,
+                real: true,
+            };
+            let bt = Bluetooth {
+                connected: Some(0),
+                devices: vec![
+                    dev("Sony WH-1000XM5", Some(92), DeviceKind::Headphones),
+                    dev("Keychron K2", None, DeviceKind::Keyboard),
+                    dev("MX Master 3S", None, DeviceKind::Mouse),
+                ],
+            };
             let mut model = qs_view::Model::new(wifi, bt);
             model.page = match page.as_str() {
                 "wifi" => qs_view::Page::Wifi,
