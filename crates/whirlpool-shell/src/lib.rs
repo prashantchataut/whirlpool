@@ -15,6 +15,7 @@ pub mod keyboard;
 pub mod launcher;
 pub mod log;
 pub mod mediakeys;
+pub mod meter;
 pub mod names;
 pub mod osd;
 pub mod pins;

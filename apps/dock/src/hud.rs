@@ -691,7 +691,86 @@ static DRAG_KIND: AtomicU32 = AtomicU32::new(0);
 static DRAGGING: AtomicBool = AtomicBool::new(false);
 /// `whirlpool --hud` style code and percent that a drag asks the dock to apply.
 pub const DRAG_MESSAGE: u32 = WM_APP + 63;
+/// The island overlay posts its clicks here: WPARAM is x, LPARAM is y, both f32 bits, logical
+/// pixels relative to the overlay's own top-left corner.
+pub const ISLAND_CLICK_MESSAGE: u32 = WM_APP + 67;
 static DRAG_TARGET: AtomicIsize = AtomicIsize::new(0);
+/// The island overlay window, `0` while there is none. Clicks are shaped to the island itself,
+/// so the transparent margin around it passes clicks through to whatever is below.
+static ISLAND_WINDOW: AtomicIsize = AtomicIsize::new(0);
+/// Island shape in physical pixels, relative to the overlay window's top-left.
+static ISLAND_SHAPE: [AtomicU32; 4] = [const { AtomicU32::new(0) }; 4];
+
+/// Arms click shaping for the island overlay (physical pixels, relative to the window).
+/// The overlay must be created interactive, never takes focus, and outside the shape every
+/// hit test answers `HTTRANSPARENT`.
+pub fn set_island_window(hwnd: HWND, left: f32, top: f32, right: f32, bottom: f32) {
+    ISLAND_WINDOW.store(hwnd.0 as isize, Ordering::Relaxed);
+    for (index, value) in [left, top, right, bottom].into_iter().enumerate() {
+        ISLAND_SHAPE[index].store(value.max(0.0).to_bits(), Ordering::Relaxed);
+    }
+}
+
+/// Disarms click shaping; the overlay is gone.
+pub fn clear_island_window() {
+    ISLAND_WINDOW.store(0, Ordering::Relaxed);
+    for slot in &ISLAND_SHAPE {
+        slot.store(0, Ordering::Relaxed);
+    }
+}
+
+/// The island overlay: a click anywhere on the shape lands here.
+fn island_hit(hwnd: HWND, msg: u32, l: LPARAM) -> Option<LRESULT> {
+    let window = HWND(ISLAND_WINDOW.load(Ordering::Relaxed) as *mut _);
+    if window.0.is_null() || hwnd != window {
+        return None;
+    }
+    let mut shape = [0.0f32; 4];
+    for (index, slot) in ISLAND_SHAPE.iter().enumerate() {
+        shape[index] = f32::from_bits(slot.load(Ordering::Relaxed));
+    }
+    match msg {
+        WM_NCHITTEST => {
+            // Screen coordinates in physical pixels.
+            let screen = (
+                (l.0 & 0xffff) as i16 as i32,
+                ((l.0 >> 16) & 0xffff) as i16 as i32,
+            );
+            let mut rect = RECT::default();
+            // SAFETY: Our own window; the rect is only read here.
+            unsafe {
+                let _ = GetWindowRect(hwnd, &mut rect);
+            }
+            let (x, y) = ((screen.0 - rect.left) as f32, (screen.1 - rect.top) as f32);
+            let hit = shape[0] < shape[2]
+                && shape[1] < shape[3]
+                && (shape[0]..shape[2]).contains(&x)
+                && (shape[1]..shape[3]).contains(&y);
+            // HTCLIENT (1) on the island; HTTRANSPARENT (-1) elsewhere, so clicks pass through.
+            Some(LRESULT(if hit { 1 } else { -1 }))
+        }
+        WM_LBUTTONDOWN => {
+            let scale = f32::from_bits(SCALE_BITS.load(Ordering::Relaxed)).max(0.5);
+            let x = f32::from((l.0 & 0xffff) as i16) / scale;
+            let y = f32::from(((l.0 >> 16) & 0xffff) as i16) / scale;
+            let target = HWND(DRAG_TARGET.load(Ordering::Relaxed) as *mut _);
+            if target.0.is_null() {
+                return Some(LRESULT(0));
+            }
+            // SAFETY: Posts to the dock's own window; no pointer crosses the boundary.
+            unsafe {
+                let _ = PostMessageW(
+                    Some(target),
+                    ISLAND_CLICK_MESSAGE,
+                    WPARAM(x.to_bits() as usize),
+                    LPARAM(y.to_bits() as isize),
+                );
+            }
+            Some(LRESULT(0))
+        }
+        _ => None,
+    }
+}
 
 /// Tells the HUD which window of the dock receives slider drags.
 pub fn set_drag_target(window: HWND) {
@@ -730,6 +809,9 @@ unsafe extern "system" fn hud_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -
             }
         }
     };
+    if let Some(result) = island_hit(hwnd, msg, l) {
+        return result;
+    }
     match msg {
         // Solid on the pill (never clicks through to what is behind it), clear on the shadow
         // margin around it. The point is in screen pixels, so it is mapped into the window.

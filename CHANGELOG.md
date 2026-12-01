@@ -1,3 +1,12 @@
+## 4.7.0
+
+- Dynamic Island click-to-expand: the overlay takes the mouse only over its own shape (`WM_NCHITTEST` answers `HTCLIENT` on the island, `HTTRANSPARENT` elsewhere) and still never takes focus. Click the island to expand; click anywhere in the expanded card outside the transport buttons to fold it away. Clicks land only while the island is on screen, so an idle Whirlpool stays an event-driven overlay that costs nothing.
+- Now Playing: real SMTC session state in the expanded card — title, artist, cover art (composited over the placeholder tile), progress hairline with elapsed / remaining times — and working Previous / Play-Pause / Next buttons (hit-tested, sent on the media channel). "Nothing playing" shows when the session is empty. The island owns a `media::Watch` created once for the app's life (same pattern as the menu bar pill). Progress is computed from the session's reported position extrapolated while playing.
+- Live output meter: new `whirlpool-shell::meter` reads `IAudioMeterInformation::GetChannelsPeakValues` on the default render endpoint, sampled at 60 fps while the card is open and ~10 Hz for the resting waveform, never at rest; the interface is cached on the calling thread and rebuilt on device change. Peak history spreads over the four bars.
+- The resting pill persists while music plays with a live waveform; it folds away when playback stops and reopens when full-screen ends with music playing. Expanded-while-paused keeps the card open by design; it folds away on click.
+
+Not done in this release: the island and the HUD are still two overlay windows (not one `UpdateLayeredWindow` canvas), there is no always-visible resting notch, the native bottom bar was not rebuilt, and external-monitor (DDC/CI) brightness is not added.
+
 ## 4.6.0
 
 - Wi-Fi no longer reads "Not connected" while connected: `netsh wlan show interfaces` is split into one block per adapter (a Wi-Fi Direct virtual adapter often leads), `BSSID` is never taken for `SSID`, `State` is matched case- and spacing-insensitively (a localized state is judged by signal), CRLF output is handled, and when netsh finds nothing the WinRT connection profile and then `Get-NetConnectionProfile` name the network. Unit tests cover multi-adapter, Windows 11 and CRLF output.

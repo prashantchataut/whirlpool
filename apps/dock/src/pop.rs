@@ -1,6 +1,8 @@
-//! The Dynamic Island overlay: a click-through window at the top centre that draws the
-//! spring-morphing island of `whirlpool_core::dynisland` for charging, Wi-Fi and Bluetooth events
-//! and the expanded media card.
+//! The Dynamic Island overlay: an always-on-top, never-activated window at the top centre that
+//! draws the spring-morphing island of `whirlpool_core::dynisland` for charging, Wi-Fi and
+//! Bluetooth events and the expanded media card. Only the island's own shape takes the mouse;
+//! the transparent margin around it passes clicks through to whatever is below, and the whole
+//! window is destroyed (and nothing remains on screen) when the island has shrunk back.
 //!
 //! The shape, glow and icons are one picture painted by the core (so the settings preview shows
 //! the same pixels); words are DirectWrite labels laid over it. The window exists only while the
@@ -57,7 +59,7 @@ impl Pop {
             right: centre + (width - width / 2),
             bottom: top + height,
         };
-        let hwnd = hud::create_window(rect, false)?;
+        let hwnd = hud::create_window(rect, true)?;
         let attach = || -> Result<DesktopWindowTarget> {
             // SAFETY: `hwnd` is the live window created above.
             Ok(unsafe {
@@ -66,9 +68,22 @@ impl Pop {
                     .CreateDesktopWindowTarget(hwnd, true)?
             })
         };
+        // SAFETY: Our own window. Armed before the first frame so a click can never land
+        // before the shape exists.
+        let (idle_w, idle_h, _) = dynisland::Mode::Idle.size();
+        let idle_w = idle_w * scale;
+        let island_centre = (360.0 / 2.0 + dynisland::MARGIN) * scale;
+        hud::set_island_window(
+            hwnd,
+            island_centre - idle_w / 2.0,
+            dynisland::MARGIN * scale,
+            island_centre + idle_w / 2.0,
+            dynisland::MARGIN * scale + idle_h * scale,
+        );
         let target = match attach() {
             Ok(target) => target,
             Err(error) => {
+                hud::clear_island_window();
                 // SAFETY: Our own window, created above.
                 unsafe {
                     let _ = DestroyWindow(hwnd);
@@ -97,8 +112,9 @@ impl Pop {
         })
     }
 
-    /// Paints the island as it is now and swaps it in.
-    pub fn draw(&mut self, gfx: &Gfx, island: &Island) -> Result<()> {
+    /// Paints the island as it is now and swaps it in. `art` is the cover from the media
+    /// session, if any; it is composited over the placeholder tile in the expanded card.
+    pub fn draw(&mut self, gfx: &Gfx, island: &Island, art: Option<&IconImage>) -> Result<()> {
         let c = &gfx.compositor;
         let root: ContainerVisual = c.CreateContainerVisual()?;
         root.SetRelativeSizeAdjustment(Vector2::new(1.0, 1.0))?;
@@ -115,9 +131,26 @@ impl Pop {
         root.Children()?.InsertAtTop(&body)?;
 
         let s = self.scale;
-        let (w, _, _) = island.shape();
+        let (w, h, _) = island.shape();
         let left = (360.0 / 2.0 + dynisland::MARGIN - w / 2.0) * s;
         let top = dynisland::MARGIN * s;
+        hud::set_island_window(self.hwnd, left, top, left + w * s, top + h * s);
+        if let Some(art) = art {
+            let size = 56.0 * s;
+            let brush = c.CreateSurfaceBrushWithSurface(&gfx.image_surface(art)?)?;
+            brush.SetStretch(windows::UI::Composition::CompositionStretch::Fill)?;
+            brush.SetBitmapInterpolationMode(
+                windows::UI::Composition::CompositionBitmapInterpolationMode::Linear,
+            )?;
+            let cover: SpriteVisual = c.CreateSpriteVisual()?;
+            cover.SetBrush(&brush)?;
+            cover.SetSize(Vector2::new(size, size))?;
+            let as_visual: Visual = cover.cast()?;
+            as_visual.SetOffset(Vector3::new(left + 18.0 * s, top + 16.0 * s, 0.0))?;
+            let alpha = island.content_alpha();
+            as_visual.SetOpacity(alpha.clamp(0.0, 1.0))?;
+            root.Children()?.InsertAtTop(&cover)?;
+        }
         let alpha = island.content_alpha();
         if alpha > 0.02 {
             for slot in dynisland::text_slots(island) {
@@ -164,6 +197,7 @@ impl Pop {
 
 impl Drop for Pop {
     fn drop(&mut self) {
+        hud::clear_island_window();
         // SAFETY: Our own window, destroyed once.
         unsafe {
             let _ = DestroyWindow(self.hwnd);
