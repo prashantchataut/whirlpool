@@ -29,8 +29,35 @@ struct Meter {
 
 /// The cached meter, creating it on first use. `None` when Windows refuses.
 fn sample() -> Option<[f32; 4]> {
-    let _ = &METER;
-    None
+    METER.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        if slot.is_none() {
+            // SAFETY: COM calls on objects created here.
+            unsafe {
+                let enumerator: IMMDeviceEnumerator =
+                    CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok()?;
+                let device = enumerator.GetDefaultAudioEndpoint(eRender, eConsole).ok()?;
+                let interface: IAudioMeterInformation = device.Activate(CLSCTX_ALL, None).ok()?;
+                let channels = interface.GetMeteringChannelCount().map(|n| n as usize).unwrap_or(0);
+                *slot = Some(Meter {
+                    interface,
+                    samples: vec![0.0; channels.max(1)],
+                });
+            }
+        }
+        let meter = slot.as_mut()?;
+        // SAFETY: Plain call on a live interface owned by this thread; the buffer is sized
+        // to the channel count the device reported.
+        match unsafe { meter.interface.GetChannelsPeakValues(&mut meter.samples) } {
+            Ok(()) => Some([0.0; 4]),
+            Err(_) => {
+                // The device may have been replaced or unplugged: drop it and let the next
+                // call rebuild from scratch.
+                *slot = None;
+                None
+            }
+        }
+    })
 }
 
 /// Peak of the default render endpoint right now, one value per bar, 0.0 to 1.0.
