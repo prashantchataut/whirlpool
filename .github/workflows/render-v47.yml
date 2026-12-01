@@ -37,7 +37,10 @@ jobs:
           bash scripts/render-v47.sh > /tmp/render.log 2>&1
           code=$?
           if [ "$code" != "0" ]; then
-            tail -40 /tmp/render.log | sed -e 's/%/%25/g' -e 's/\r//g' | while IFS= read -r line; do
+            {
+              grep -nE "error(\[|:)|scene [a-z-]+ failed|cannot find|failed to|Killed|out of memory|linking with|undefined reference|no such file" /tmp/render.log | tail -8
+              echo "exit=$code"
+            } | sed -e 's/%/%25/g' -e 's/\r//g' | while IFS= read -r line; do
               echo "::warning ::$line"
             done
             echo "render failed (exit $code); not committing"

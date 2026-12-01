@@ -43,4 +43,4 @@ convert -background '#141118' \
   -gravity center -append -quality 92 "$OUT/v47-01-unified-notch-island-states.jpg"
 echo done
 
-# v4.7.0 render, Linux only; exercises the island Now Playing card among the scenes. (render diagnostics v2)
+# v4.7.0 render, Linux only; exercises the island Now Playing card among the scenes. (render diagnostics v3)
