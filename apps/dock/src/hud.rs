@@ -749,7 +749,7 @@ fn island_hit(hwnd: HWND, msg: u32, l: LPARAM) -> Option<LRESULT> {
                 && y >= shape[1]
                 && x < shape[2]
                 && y < shape[3];
-            Some(LRESULT(if hit { HTCLIENT } else { HTTRANSPARENT }))
+            Some(LRESULT((if hit { HTCLIENT } else { HTTRANSPARENT }) as isize))
         }
         WM_LBUTTONDOWN => {
             let point = |value: LPARAM| {

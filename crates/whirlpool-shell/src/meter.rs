@@ -21,7 +21,39 @@ thread_local! {
 }
 
 /// The cached meter, creating it on first use. `None` when Windows refuses.
-fn meter() -> Option<IAudioMeterInformation> {
+fn output_peak_cached() -> Option<f32> {
+    METER.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        if slot.is_none() {
+            // SAFETY: COM calls on objects created here.
+            unsafe {
+                let enumerator: IMMDeviceEnumerator =
+                    CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok()?;
+                let device = enumerator.GetDefaultAudioEndpoint(eRender, eConsole).ok()?;
+                let meter: IAudioMeterInformation = device.Activate(CLSCTX_ALL, None).ok()?;
+                *slot = Some(meter);
+            }
+        }
+        let meter = slot.as_ref()?;
+        // SAFETY: Plain call on a live interface owned by this thread.
+        match unsafe { meter.GetPeakValue() } {
+            Ok(peak) => Some(peak.clamp(0.0, 1.0)),
+            Err(_) => {
+                // The device may have been replaced or unplugged: drop it and let the next
+                // call rebuild from scratch.
+                *slot = None;
+                None
+            }
+        }
+    })
+}
+
+/// Peak of the default render endpoint right now, 0.0 to 1.0.
+///
+/// `None` when the device cannot be read; callers treat that as silence and the meter just
+/// stops moving, which is the same thing an idle output looks like.
+#[must_use]
+pub fn output_peak() -> Option<f32> {
     // SAFETY: COM is initialised once per thread and then stays up for the thread's life.
     // A thread that is already an apartment (returns S_FALSE or RPC_E_CHANGED_MODE) is left alone;
     // every call below is legal on either apartment.
@@ -33,37 +65,5 @@ fn meter() -> Option<IAudioMeterInformation> {
             }
         });
     }
-    METER.with(|slot| {
-        let mut slot = slot.borrow_mut();
-        if slot.is_none() {
-            // SAFETY: COM calls on objects created here.
-            unsafe {
-                let enumerator: IMMDeviceEnumerator =
-                    CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok()?;
-                let device = enumerator.GetDefaultAudioEndpoint(eRender, eConsole).ok()?;
-                let meter: IAudioMeterInformation = device.Activate(CLSCTX_ALL, None).ok()?;
-                *slot = Some(meter);
-            }
-        }
-        slot.clone()
-    })
-}
-
-/// Peak of the default render endpoint right now, 0.0 to 1.0.
-///
-/// `None` when the device cannot be read; callers treat that as silence and the meter just
-/// stops moving, which is the same thing an idle output looks like.
-#[must_use]
-pub fn output_peak() -> Option<f32> {
-    let meter = meter()?;
-    // SAFETY: Plain call on a live interface owned by this thread.
-    match unsafe { meter.GetPeakValue() } {
-        Ok(peak) => Some(peak.clamp(0.0, 1.0)),
-        Err(_) => {
-            // The device may have been replaced or unplugged: drop it and let the next call
-            // rebuild from scratch.
-            METER.with(|slot| *slot.borrow_mut() = None);
-            None
-        }
-    }
+    output_peak_cached()
 }

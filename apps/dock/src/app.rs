@@ -3290,7 +3290,9 @@ impl App {
                 info.duration_secs = track.duration_secs;
                 info.elapsed_secs = u32::try_from(track.position_ms() / 1000).unwrap_or(u32::MAX);
                 info.progress = if track.duration_secs > 0 {
-                    (track.position_ms() as f32 / (track.duration_secs as f32 * 1000.0)).clamp(0.0, 1.0)
+                    (track.position_ms() as f32
+                        / (track.duration_secs as f32 * 1000.0))
+                        .clamp(0.0, 1.0)
                 } else {
                     0.0
                 };
