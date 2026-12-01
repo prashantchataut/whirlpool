@@ -1,0 +1,59 @@
+name: Render v47 screenshots
+
+# Manual, one-purpose workflow: renders the v4.7 verification screens from the merged v4.7.0
+# code with scripts/render-v47.sh (Xvfb + software GL on Linux) and commits the resulting
+# screenshots/v47-*.jpg files back to the branch that dispatched it. Only ever triggered by
+# hand; pushing the renders does not re-trigger anything (no push trigger here).
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: render-v47
+      - name: Install system packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            xvfb imagemagick fonts-dejavu-core libgl1-mesa-dri libegl-mesa0 libx11-xcb1
+      - name: Render the v4.7 screens
+        shell: bash
+        run: |
+          set +e
+          bash scripts/render-v47.sh > /tmp/render.log 2>&1
+          code=$?
+          if [ "$code" != "0" ]; then
+            tail -40 /tmp/render.log | sed -e 's/%/%25/g' -e 's/\r//g' | while IFS= read -r line; do
+              echo "::warning ::$line"
+            done
+            echo "render failed (exit $code); not committing"
+            exit 1
+          fi
+          tail -3 /tmp/render.log
+      - name: Upload the renders as an artifact (for the GitHub UI)
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots-v47
+          path: screenshots/v47-*.jpg
+          if-no-files-found: error
+      - name: Commit the renders back to this branch
+        shell: bash
+        run: |
+          set -e
+          git config user.name "whirlpool-ci"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add screenshots/v47-*.jpg
+          if git diff --cached --quiet; then
+            echo "no render changes to commit"
+            exit 0
+          fi
+          git commit -m "screenshots: v4.7 renders from tools/qs-preview (scripts/render-v47.sh)"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
