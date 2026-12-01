@@ -53,13 +53,23 @@ jobs:
       - name: Commit the renders back to this branch
         shell: bash
         run: |
-          set -e
-          git config user.name "whirlpool-ci"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add screenshots/v47-*.jpg
-          if git diff --cached --quiet; then
-            echo "no render changes to commit"
-            exit 0
+          set +e
+          {
+            echo "ref-name=${GITHUB_REF_NAME}"
+            git config user.name "whirlpool-ci"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git ls-remote origin "refs/heads/${GITHUB_REF_NAME}" || echo "LSREMOTE_FAILED $?"
+            git add screenshots/v47-*.jpg || echo "ADD_FAILED $?"
+            git status --short
+            git diff --cached --quiet && echo "NOTHING_STAGED" || echo "STAGED_OK"
+            git commit -m "screenshots: v4.7 renders from tools/qs-preview (scripts/render-v47.sh)" || echo "COMMIT_FAILED $?"
+            git push origin "HEAD:${GITHUB_REF_NAME}" || echo "PUSH_FAILED $?"
+          } > /tmp/commit.log 2>&1
+          if grep -qE "_FAILED|NOTHING_STAGED" /tmp/commit.log; then
+            tail -30 /tmp/commit.log | sed -e 's/%/%25/g' -e 's/\r//g' | while IFS= read -r line; do
+              echo "::warning ::$line"
+            done
+            echo "commit-back failed; see annotations"
+            exit 1
           fi
-          git commit -m "screenshots: v4.7 renders from tools/qs-preview (scripts/render-v47.sh)"
-          git push origin "HEAD:${GITHUB_REF_NAME}"
+          tail -5 /tmp/commit.log
