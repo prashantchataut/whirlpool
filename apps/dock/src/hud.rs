@@ -732,7 +732,10 @@ fn island_hit(hwnd: HWND, msg: u32, l: LPARAM) -> Option<LRESULT> {
     match msg {
         WM_NCHITTEST => {
             // Screen coordinates in physical pixels.
-            let screen = ((l.0 & 0xffff) as i16 as i32, ((l.0 >> 16) & 0xffff) as i16 as i32);
+            let screen = (
+                (l.0 & 0xffff) as i16 as i32,
+                ((l.0 >> 16) & 0xffff) as i16 as i32,
+            );
             let mut rect = RECT::default();
             // SAFETY: Our own window; the rect is only read here.
             unsafe {

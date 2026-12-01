@@ -38,7 +38,10 @@ fn sample() -> Option<[f32; 4]> {
                     CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok()?;
                 let device = enumerator.GetDefaultAudioEndpoint(eRender, eConsole).ok()?;
                 let interface: IAudioMeterInformation = device.Activate(CLSCTX_ALL, None).ok()?;
-                let channels = interface.GetMeteringChannelCount().map(|n| n as usize).unwrap_or(0);
+                let channels = interface
+                    .GetMeteringChannelCount()
+                    .map(|n| n as usize)
+                    .unwrap_or(0);
                 *slot = Some(Meter {
                     interface,
                     samples: vec![0.0; channels.max(1)],

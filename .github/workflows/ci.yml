@@ -16,14 +16,7 @@ jobs:
           components: rustfmt
       - uses: Swatinem/rust-cache@v2
       - name: Format
-        shell: pwsh
-        run: |
-          cargo fmt --all
-          $raw = (git --no-pager diff) -join "`n"
-          if ($raw) {
-            $enc = $raw -replace '%','%25' -replace "`r",'%0D' -replace "`n",'%0A'
-            Write-Output "::warning ::$enc"
-          }
+        run: cargo fmt --all -- --check
       - name: Test
         run: cargo test --workspace
       - name: Build release binaries
