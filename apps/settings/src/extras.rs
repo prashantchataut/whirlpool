@@ -1,4 +1,6 @@
 //! Settings cards with live previews: quick settings tiles, hot corners, dock icon styles, glass.
+// egui 0.37 deprecates `Id::new` for `IdSalt`; these are locally unique string keys.
+#![allow(deprecated)]
 
 use eframe::egui::{
     self, Color32, CornerRadius, Id, Rect, RichText, Sense, Stroke, StrokeKind, TextureHandle,
@@ -18,7 +20,6 @@ use crate::{
 };
 
 const INK: Color32 = Color32::from_rgb(232, 244, 248);
-const MUTED: Color32 = Color32::from_rgb(140, 176, 188);
 const TEAL: Color32 = Color32::from_rgb(72, 205, 220);
 
 pub fn tile_icon(kind: TileKind) -> Icon {

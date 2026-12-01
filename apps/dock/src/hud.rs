@@ -14,6 +14,7 @@
 
 use std::{
     f32::consts::PI,
+    sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering},
     time::{Duration, Instant},
 };
 
@@ -24,10 +25,12 @@ use windows::{
     Win32::{
         Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM},
         System::{LibraryLoader::GetModuleHandleW, WinRT::Composition::ICompositorDesktopInterop},
+        UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture},
         UI::WindowsAndMessaging::{
-            CreateWindowExW, DefWindowProcW, DestroyWindow, HWND_TOPMOST, RegisterClassW,
-            SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW,
-            SetWindowPos, ShowWindow, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+            CreateWindowExW, DefWindowProcW, DestroyWindow, HWND_TOPMOST, PostMessageW,
+            RegisterClassW, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+            SWP_SHOWWINDOW, SetWindowPos, ShowWindow, WINDOW_EX_STYLE, WM_APP, WM_LBUTTONDOWN,
+            WM_LBUTTONUP, WM_MOUSEMOVE, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
             WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
             WS_POPUP,
         },
@@ -36,7 +39,7 @@ use windows::{
 };
 use windows_numerics::Vector3;
 
-use whirlpool_core::tokens;
+use whirlpool_core::{hudpill, tint, tokens};
 
 use crate::{
     charge::{Rgba, ease_out, scalar, smooth, sprite, to_image, uniform, vector},
@@ -47,8 +50,6 @@ use crate::{
 const HOLD: f32 = 1.7;
 /// Seconds of the fade that follows.
 const FADE: f32 = 0.35;
-/// Seconds the fill takes to reach a new level.
-const GLIDE: f32 = 0.26;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Kind {
@@ -77,17 +78,6 @@ impl Kind {
             }
             _ => None,
         }
-    }
-
-    fn percent(self) -> u8 {
-        match self {
-            Self::Volume { percent, .. } | Self::Brightness { percent } => percent.min(100),
-            _ => 0,
-        }
-    }
-
-    fn muted(self) -> bool {
-        matches!(self, Self::Volume { muted: true, .. })
     }
 
     /// Same pill shape and size, so the window can stay and only the picture changes.
@@ -125,9 +115,9 @@ impl Geometry {
         let slider = kind.fraction().is_some();
         let s = scale;
         // Room around the pill for its shadow only.
-        let pad = 16.0 * s;
+        let pad = hudpill::PAD * s;
         let (pill_w, pill_h) = if slider {
-            (tokens::HUD_PILL.width * s, tokens::HUD_PILL.height * s)
+            (hudpill::WIDTH * s, hudpill::HEIGHT * s)
         } else {
             (tokens::HUD_SMALL_PILL.0 * s, tokens::HUD_SMALL_PILL.1 * s)
         };
@@ -149,34 +139,6 @@ impl Geometry {
     /// Centre of the 16 px icon.
     fn icon_x(self) -> f32 {
         self.pad + 14.0 * self.s + tokens::HUD_ICON * self.s / 2.0
-    }
-
-    fn num_w(self) -> f32 {
-        28.0 * self.s
-    }
-
-    fn num_h(self) -> f32 {
-        16.0 * self.s
-    }
-
-    fn num_x(self) -> f32 {
-        self.pad + self.pill_w - 14.0 * self.s - self.num_w()
-    }
-
-    fn track_x0(self) -> f32 {
-        self.icon_x() + (tokens::HUD_ICON / 2.0 + 12.0) * self.s
-    }
-
-    fn track_x1(self) -> f32 {
-        self.num_x() - 10.0 * self.s
-    }
-
-    fn track_len(self) -> f32 {
-        self.track_x1() - self.track_x0()
-    }
-
-    fn track_h(self) -> f32 {
-        tokens::HUD_TRACK * self.s
     }
 }
 
@@ -378,17 +340,7 @@ fn body_at(kind: Kind, g: Geometry, x: f32, y: f32) -> Rgba {
         over(&mut out, [0.97, 0.98, 1.0], 0.97);
     }
 
-    if g.slider {
-        let tsd = pill_sd(
-            x,
-            y,
-            (g.track_x0() + g.track_x1()) / 2.0,
-            cy,
-            g.track_len(),
-            g.track_h(),
-        );
-        over(&mut out, [1.0, 1.0, 1.0], 0.18 * smooth(0.75, -0.75, tsd));
-    } else {
+    if !g.slider {
         match kind {
             Kind::Wifi { bars } => {
                 let x0 = g.icon_x() + 20.0 * s;
@@ -477,112 +429,41 @@ fn body_image(kind: Kind, g: Geometry) -> IconImage {
     })
 }
 
-/// The bright fill, full length; the compositor clips it to the level.
-fn fill_image(kind: Kind, g: Geometry) -> IconImage {
-    let (w, h) = (g.track_len().round() as u32, g.track_h().round() as u32);
-    let muted = kind.muted();
-    supersampled(w, h, |x, y| {
-        let mut out = [0.0f32; 4];
-        let sd = pill_sd(x, y, w as f32 / 2.0, h as f32 / 2.0, w as f32, h as f32);
-        let colour = if muted { MUTED } else { ACCENT };
-        over(&mut out, colour, smooth(0.75, -0.75, sd));
-        out
-    })
-}
-
-/// Points of an elliptical arc, angles in degrees (0 right, 90 down).
-fn arc(cx: f32, cy: f32, rx: f32, ry: f32, from: f32, to: f32) -> Vec<(f32, f32)> {
-    let steps = (((to - from).abs() / 15.0).ceil() as usize).max(2);
-    (0..=steps)
-        .map(|i| {
-            let a = (from + (to - from) * i as f32 / steps as f32).to_radians();
-            (cx + rx * a.cos(), cy + ry * a.sin())
-        })
-        .collect()
-}
-
-/// A digit as round-capped strokes in a box 7 wide and 12 tall.
-fn digit_strokes(character: char) -> Vec<Vec<(f32, f32)>> {
-    let mut two = arc(3.5, 3.5, 3.3, 3.3, 180.0, 395.0);
-    two.extend([(0.3, 12.0), (7.0, 12.0)]);
-    let mut five = vec![(6.3, 0.6), (1.2, 0.6), (1.0, 5.2)];
-    five.extend(arc(3.5, 8.2, 3.5, 3.7, 235.0, 520.0));
-    let six = || {
-        vec![
-            arc(7.0, 8.2, 6.8, 7.4, 180.0, 258.0),
-            arc(3.5, 8.2, 3.5, 3.8, 0.0, 360.0),
-        ]
-    };
-    match character {
-        '0' => vec![arc(3.5, 6.0, 3.5, 6.0, 0.0, 360.0)],
-        '1' => vec![vec![(1.2, 2.8), (4.2, 0.6), (4.2, 12.0)]],
-        '2' => vec![two],
-        '3' => vec![
-            arc(3.4, 3.1, 3.0, 3.1, 210.0, 450.0),
-            arc(3.4, 8.8, 3.4, 3.2, 270.0, 510.0),
-        ],
-        '4' => vec![vec![(5.0, 12.0), (5.0, 0.5), (0.3, 8.3), (7.0, 8.3)]],
-        '5' => vec![five],
-        '6' => six(),
-        '7' => vec![vec![(0.4, 0.6), (6.8, 0.6), (2.8, 12.0)]],
-        '8' => vec![
-            arc(3.5, 3.2, 3.0, 3.0, 0.0, 360.0),
-            arc(3.5, 8.6, 3.5, 3.4, 0.0, 360.0),
-        ],
-        // A nine is a six turned around.
-        _ => six()
-            .into_iter()
-            .map(|path| path.into_iter().map(|(x, y)| (7.0 - x, 12.0 - y)).collect())
-            .collect(),
-    }
-}
-
-/// Digits are drawn on a 7 x 12 grid and shown at this fraction: about 12 px type, 7.5 px per digit,
-/// the same advance for every digit, so a changing number does not wobble.
-const DIGIT_SCALE: f32 = 0.78;
-const DIGIT_ADVANCE: f32 = 10.0;
-
-fn number_image(kind: Kind, g: Geometry) -> IconImage {
-    let strokes: Vec<Vec<Vec<(f32, f32)>>> = kind
-        .percent()
-        .to_string()
-        .chars()
-        .map(digit_strokes)
-        .collect();
-    let (w, h) = (g.num_w().round() as u32, g.num_h().round() as u32);
-    let s = g.s;
-    let width = (strokes.len() as f32 * DIGIT_ADVANCE - (DIGIT_ADVANCE - 7.0)) * DIGIT_SCALE;
-    let left = w as f32 / s - width;
-    let top = (h as f32 / s - 12.0 * DIGIT_SCALE) / 2.0;
-    let alpha = if kind.muted() { 0.50 } else { 0.95 };
-    supersampled(w, h, |x, y| {
-        let mut out = [0.0f32; 4];
-        let (lx, ly) = ((x / s - left) / DIGIT_SCALE, (y / s - top) / DIGIT_SCALE);
-        let index = (lx / DIGIT_ADVANCE).floor();
-        if index >= 0.0
-            && let Some(paths) = strokes.get(index as usize)
-        {
-            let local = lx - index * DIGIT_ADVANCE;
-            let near = paths
-                .iter()
-                .flat_map(|path| path.windows(2))
-                .map(|pair| seg_dist(local, ly, pair[0], pair[1]))
-                .fold(f32::MAX, f32::min);
-            if near < 0.9 {
-                over(&mut out, [0.96, 0.98, 1.0], alpha);
-            }
-        }
-        out
-    })
-}
-
 /* ----------------------------------------------------------------- Scene */
+
+/// The pill picture for the slider kinds, in the wallpaper's accent.
+fn pill_for(kind: Kind) -> Option<hudpill::Pill> {
+    let glyph = match kind {
+        Kind::Volume { percent, muted } => hudpill::Glyph::Speaker {
+            steps: speaker_steps(percent),
+            muted: muted || percent == 0,
+        },
+        Kind::Brightness { .. } => hudpill::Glyph::Sun,
+        _ => return None,
+    };
+    Some(hudpill::Pill {
+        fraction: kind.fraction()?,
+        glyph,
+        accent: accent(),
+    })
+}
+
+/// Pastel accent of the active wallpaper: the tint kept in the configuration (the dominant colour
+/// washed toward white, like quick settings), Sakura Serenity's dusty blush when nothing is stored.
+fn accent() -> [u8; 3] {
+    const SAKURA: [u8; 3] = [0xe2, 0xc1, 0xcd];
+    whirlpool_config::load(&whirlpool_config::default_path())
+        .ok()
+        .flatten()
+        .and_then(|config| config.wallpaper_tint)
+        .and_then(|tint| tint.vivid)
+        .map_or(SAKURA, |vivid| tint::mix(vivid, [255, 255, 255], 0.58))
+}
 
 fn build_scene(
     gfx: &Gfx,
     kind: Kind,
     g: Geometry,
-    from: f32,
     first: bool,
     animate: bool,
 ) -> Result<ContainerVisual> {
@@ -595,38 +476,21 @@ fn build_scene(
     let group = c.CreateContainerVisual()?;
     group.SetSize(windows_numerics::Vector2::new(g.width, g.height))?;
     group.SetCenterPoint(Vector3::new(g.width / 2.0, g.height / 2.0, 0.0))?;
-    let body = sprite(gfx, &body_image(kind, g))?;
-    group.Children()?.InsertAtTop(&body)?;
-
-    if let Some(to) = kind.fraction() {
-        let delay = if first && animate { 0.10 } else { 0.0 };
-        let glide = animate && (first || (from - to).abs() > 0.004);
-        let from = if first { to } else { from };
-        let (x0, len) = (g.track_x0(), g.track_len());
-        let top = g.cy() - g.track_h() / 2.0;
-
-        let fill = sprite(gfx, &fill_image(kind, g))?;
-        fill.SetOffset(Vector3::new(x0, top, 0.0))?;
-        let clip = c.CreateInsetClip()?;
-        clip.SetRightInset(len * (1.0 - to))?;
-        if glide && from != to {
-            clip.StartAnimation(
-                h!("RightInset"),
-                &scalar(
-                    c,
-                    &[(0.0, len * (1.0 - from)), (GLIDE, len * (1.0 - to))],
-                    delay,
-                    &out,
-                )?,
-            )?;
+    // Volume and brightness are one picture, the fat pill slider of quick settings; the
+    // level is drawn into it, so a new value is a new picture and there is no clip to glide.
+    let image = match pill_for(kind) {
+        Some(pill) => {
+            let (w, h, bgra) = hudpill::paint(&pill, g.s);
+            IconImage {
+                width: w,
+                height: h,
+                bgra,
+            }
         }
-        fill.SetClip(&clip)?;
-        group.Children()?.InsertAtTop(&fill)?;
-
-        let number = sprite(gfx, &number_image(kind, g))?;
-        number.SetOffset(Vector3::new(g.num_x(), g.cy() - g.num_h() / 2.0, 0.0))?;
-        group.Children()?.InsertAtTop(&number)?;
-    }
+        None => body_image(kind, g),
+    };
+    let body = sprite(gfx, &image)?;
+    group.Children()?.InsertAtTop(&body)?;
 
     if animate {
         let opacity: &[(f32, f32)] = if first {
@@ -687,8 +551,7 @@ impl Hud {
 
     /// Shows a new value in the same window: the fill glides from where it was.
     pub fn update(&mut self, gfx: &Gfx, kind: Kind) {
-        let from = self.kind.fraction().unwrap_or(0.0);
-        match build_scene(gfx, kind, self.geometry, from, false, self.animate) {
+        match build_scene(gfx, kind, self.geometry, false, self.animate) {
             Ok(root) => {
                 if self.target.SetRoot(&root).is_ok() {
                     self.kind = kind;
@@ -711,7 +574,8 @@ impl Hud {
             right: left + width,
             bottom,
         };
-        let hwnd = create_window(rect)?;
+        let hwnd = create_window(rect, g.slider)?;
+        SCALE_BITS.store(g.s.to_bits(), Ordering::Relaxed);
         let built = || -> Result<DesktopWindowTarget> {
             // SAFETY: `hwnd` is the live window created above.
             let target = unsafe {
@@ -719,7 +583,7 @@ impl Hud {
                     .cast::<ICompositorDesktopInterop>()?
                     .CreateDesktopWindowTarget(hwnd, true)?
             };
-            target.SetRoot(&build_scene(gfx, kind, g, 0.0, true, animate)?)?;
+            target.SetRoot(&build_scene(gfx, kind, g, true, animate)?)?;
             Ok(target)
         };
         let target = match built() {
@@ -773,7 +637,7 @@ impl Drop for Hud {
     }
 }
 
-fn create_window(rect: RECT) -> Result<HWND> {
+pub(crate) fn create_window(rect: RECT, interactive: bool) -> Result<HWND> {
     static CLASS: std::sync::OnceLock<()> = std::sync::OnceLock::new();
     let class = w!("WhirlpoolHud");
     // SAFETY: The class is registered once; the window is destroyed by
@@ -788,10 +652,16 @@ fn create_window(rect: RECT) -> Result<HWND> {
                 ..Default::default()
             });
         });
-        // Click-through: the HUD never takes a click from what is under it.
+        // The small Wi-Fi and Bluetooth pills are click-through. The volume and brightness pill
+        // takes the mouse (without taking the focus) so its slider can be dragged.
+        let click_through = if interactive {
+            WINDOW_EX_STYLE(0)
+        } else {
+            WS_EX_TRANSPARENT
+        };
         Ok(CreateWindowExW(
             WS_EX_LAYERED
-                | WS_EX_TRANSPARENT
+                | click_through
                 | WS_EX_NOREDIRECTIONBITMAP
                 | WS_EX_TOPMOST
                 | WS_EX_TOOLWINDOW
@@ -811,9 +681,82 @@ fn create_window(rect: RECT) -> Result<HWND> {
     }
 }
 
+/// Device pixels per logical pixel of the window on screen, as `f32` bits.
+static SCALE_BITS: AtomicU32 = AtomicU32::new(0x3f80_0000);
+/// 1 while a volume pill is up, 2 for brightness, 0 for none: what a drag changes.
+static DRAG_KIND: AtomicU32 = AtomicU32::new(0);
+static DRAGGING: AtomicBool = AtomicBool::new(false);
+/// `whirlpool --hud` style code and percent that a drag asks the dock to apply.
+pub const DRAG_MESSAGE: u32 = WM_APP + 63;
+static DRAG_TARGET: AtomicIsize = AtomicIsize::new(0);
+
+/// Tells the HUD which window of the dock receives slider drags.
+pub fn set_drag_target(window: HWND) {
+    DRAG_TARGET.store(window.0 as isize, Ordering::Relaxed);
+}
+
+pub fn set_drag_kind(kind: Kind) {
+    let code = match kind {
+        Kind::Volume { .. } => 1,
+        Kind::Brightness { .. } => 2,
+        _ => 0,
+    };
+    DRAG_KIND.store(code, Ordering::Relaxed);
+}
+
 unsafe extern "system" fn hud_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
-    // SAFETY: Default handling for our own window.
-    unsafe { DefWindowProcW(hwnd, msg, w, l) }
+    let scale = f32::from_bits(SCALE_BITS.load(Ordering::Relaxed)).max(0.5);
+    let point = |l: LPARAM| {
+        let x = f32::from((l.0 & 0xffff) as i16) / scale;
+        let y = f32::from(((l.0 >> 16) & 0xffff) as i16) / scale;
+        (x, y)
+    };
+    let send = |x: f32| {
+        let percent = (hudpill::fraction_at(x) * 100.0).round() as usize;
+        let target = HWND(DRAG_TARGET.load(Ordering::Relaxed) as *mut _);
+        let code = DRAG_KIND.load(Ordering::Relaxed) as usize;
+        if code != 0 && !target.0.is_null() {
+            // SAFETY: Posts to the dock's own window.
+            unsafe {
+                let _ = PostMessageW(
+                    Some(target),
+                    DRAG_MESSAGE,
+                    WPARAM(code),
+                    LPARAM(percent as isize),
+                );
+            }
+        }
+    };
+    match msg {
+        WM_LBUTTONDOWN => {
+            let (x, y) = point(l);
+            if hudpill::on_track(x, y) {
+                DRAGGING.store(true, Ordering::Relaxed);
+                // SAFETY: Our own window captures the mouse until the button is released.
+                unsafe {
+                    SetCapture(hwnd);
+                }
+                send(x);
+            }
+            LRESULT(0)
+        }
+        WM_MOUSEMOVE if DRAGGING.load(Ordering::Relaxed) => {
+            send(point(l).0);
+            LRESULT(0)
+        }
+        WM_LBUTTONUP => {
+            if DRAGGING.swap(false, Ordering::Relaxed) {
+                send(point(l).0);
+                // SAFETY: Releases the capture taken above.
+                unsafe {
+                    let _ = ReleaseCapture();
+                }
+            }
+            LRESULT(0)
+        }
+        // SAFETY: Default handling for our own window.
+        _ => unsafe { DefWindowProcW(hwnd, msg, w, l) },
+    }
 }
 
 #[cfg(test)]
@@ -891,13 +834,5 @@ mod tests {
             });
         assert_eq!(bright, 0);
         assert!(dim > 10);
-    }
-
-    #[test]
-    fn the_track_fits_between_the_icon_and_the_number() {
-        let g = Geometry::new(Kind::Brightness { percent: 10 }, 1.5);
-        assert!(g.track_x0() > g.icon_x() + 20.0);
-        assert!(g.track_len() > 100.0);
-        assert!(g.track_x1() < g.num_x());
     }
 }

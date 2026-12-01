@@ -128,10 +128,32 @@ pub fn set_thread_efficiency(enabled: bool) {
     }
 }
 
+/// Working set of this process in bytes, for the memory monitor in settings.
+#[must_use]
+pub fn working_set_bytes() -> Option<u64> {
+    use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
+    let mut counters = PROCESS_MEMORY_COUNTERS {
+        cb: size_of::<PROCESS_MEMORY_COUNTERS>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: Reads this process's counters into a correctly sized structure.
+    unsafe {
+        GetProcessMemoryInfo(GetCurrentProcess(), &mut counters, counters.cb).ok()?;
+    }
+    Some(counters.WorkingSetSize as u64)
+}
+
 pub fn trim_memory() {
     // SAFETY: Trims this process's own working set.
     unsafe {
-        let _ = EmptyWorkingSet(GetCurrentProcess());
+        let process = GetCurrentProcess();
+        let _ = EmptyWorkingSet(process);
+        // (usize::MAX, usize::MAX) asks Windows to drop every page it can reclaim.
+        let _ = windows::Win32::System::Threading::SetProcessWorkingSetSize(
+            process,
+            usize::MAX,
+            usize::MAX,
+        );
     }
 }
 

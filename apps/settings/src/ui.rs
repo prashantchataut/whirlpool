@@ -6,10 +6,12 @@ use eframe::egui::{
     Response, RichText, Sense, Stroke, StrokeKind, TextureHandle, Ui, Vec2, pos2, vec2,
 };
 
-/// Tide: the single accent. Deep enough for white text, bright enough on abyss.
-pub const ACCENT: Color32 = Color32::from_rgb(0x0e, 0x93, 0x98);
-/// Foam: the pale highlight used for marks and the active nav label.
-pub const FOAM: Color32 = Color32::from_rgb(0x9f, 0xf0, 0xe6);
+/// Sakura blush: the single accent, the pastel the quick settings panel takes from the wallpaper.
+pub const ACCENT: Color32 = Color32::from_rgb(0xe2, 0xc1, 0xcd);
+/// The pale highlight used for marks and the active nav label.
+pub const FOAM: Color32 = Color32::from_rgb(0xf0, 0xd8, 0xe0);
+/// Dark ink for anything that sits on the accent (switch knobs, active buttons).
+pub const INK: Color32 = Color32::from_rgb(0x1e, 0x15, 0x1a);
 pub const DANGER: Color32 = Color32::from_rgb(0xe5, 0x4b, 0x4b);
 
 /// The bold weight; egui has no synthetic bold, so the font is real.
@@ -42,16 +44,17 @@ impl Palette {
 
     pub const fn for_mode(dark: bool) -> Self {
         if dark {
-            // Graphite with a hint of sea: neutral enough for photographs.
+            // Rose obsidian, the same tonal palette as quick settings: #141118 ground, #1E1924
+            // sidebar and cards, 8% white hairlines, blush accent.
             Self {
-                window: Color32::from_rgb(0x12, 0x15, 0x18),
-                sidebar: Color32::from_rgb(0x17, 0x1b, 0x1f),
-                card: Color32::from_rgb(0x1c, 0x21, 0x26),
-                border: Color32::from_rgb(0x2b, 0x32, 0x38),
-                text: Color32::from_rgb(0xed, 0xf1, 0xf3),
-                muted: Color32::from_rgb(0x95, 0xa2, 0xa9),
-                track: Color32::from_rgb(0x39, 0x42, 0x49),
-                accent_ink: FOAM,
+                window: Color32::from_rgb(0x14, 0x11, 0x18),
+                sidebar: Color32::from_rgb(0x1e, 0x19, 0x24),
+                card: Color32::from_rgb(0x1e, 0x19, 0x24),
+                border: Color32::from_rgba_premultiplied(20, 20, 20, 20),
+                text: Color32::from_rgb(0xf4, 0xf0, 0xf5),
+                muted: Color32::from_rgb(0xa9, 0x9f, 0xab),
+                track: Color32::from_rgb(0x3a, 0x32, 0x40),
+                accent_ink: ACCENT,
             }
         } else {
             Self {
@@ -116,7 +119,7 @@ fn style_for(style: &mut egui::Style, p: Palette) {
     v.window_corner_radius = CornerRadius::same(14);
     v.menu_corner_radius = CornerRadius::same(10);
     v.selection.bg_fill = ACCENT;
-    v.selection.stroke = Stroke::new(1.0, Color32::WHITE);
+    v.selection.stroke = Stroke::new(1.0, INK);
     v.hyperlink_color = p.accent_ink;
     let radius = CornerRadius::same(9);
     for (w, fill) in [
@@ -139,7 +142,8 @@ fn style_for(style: &mut egui::Style, p: Palette) {
 /// Applies the theme once; both light and dark follow Windows.
 pub fn install_theme(ctx: &egui::Context) {
     load_fonts(ctx);
-    ctx.set_theme(egui::ThemePreference::System);
+    // One look, the dark rose-obsidian palette, whatever Windows is set to.
+    ctx.set_theme(egui::ThemePreference::Dark);
     ctx.style_mut_of(egui::Theme::Dark, |s| style_for(s, Palette::for_mode(true)));
     ctx.style_mut_of(egui::Theme::Light, |s| {
         style_for(s, Palette::for_mode(false))
@@ -193,8 +197,8 @@ pub fn card(ui: &mut Ui, title: Option<&str>, add: impl FnOnce(&mut Ui)) {
     Frame::new()
         .fill(palette.card)
         .stroke(Stroke::new(1.0, palette.border))
-        .corner_radius(CornerRadius::same(12))
-        .inner_margin(Margin::symmetric(18, 6))
+        .corner_radius(CornerRadius::same(16))
+        .inner_margin(Margin::symmetric(18, 4))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.spacing_mut().item_spacing.y = 0.0;
@@ -220,12 +224,12 @@ pub fn row(
 ) {
     let palette = Palette::of(ui);
     ui.horizontal(|ui| {
-        ui.set_min_height(50.0);
+        ui.set_min_height(52.0);
         // The control never takes more than 55% of the row; on a narrow window
         // the text keeps the rest instead of being squeezed to nothing.
         let control_width = control_width.min(ui.available_width() * 0.55);
         let text_width = (ui.available_width() - control_width - 24.0).max(120.0);
-        ui.allocate_ui_with_layout(vec2(text_width, 50.0), Layout::top_down(Align::Min), |ui| {
+        ui.allocate_ui_with_layout(vec2(text_width, 52.0), Layout::top_down(Align::Min), |ui| {
             ui.set_width(text_width);
             ui.add_space(9.0);
             ui.label(RichText::new(label).size(14.0).color(palette.text));
@@ -270,8 +274,11 @@ pub fn switch(ui: &mut Ui, on: &mut bool) -> Response {
     ui.painter()
         .rect_filled(rect, CornerRadius::same(12), track);
     let knob_x = egui::lerp((rect.left() + 12.0)..=(rect.right() - 12.0), t);
-    ui.painter()
-        .circle_filled(pos2(knob_x, rect.center().y), 9.0, Color32::WHITE);
+    ui.painter().circle_filled(
+        pos2(knob_x, rect.center().y),
+        9.0,
+        Color32::WHITE.lerp_to_gamma(INK, t),
+    );
     if response.has_focus() {
         ui.painter().rect_stroke(
             rect.expand(2.0),
@@ -387,7 +394,7 @@ pub fn push(ui: &mut Ui, label: &str, tone: Option<Color32>) -> Response {
     let mut text = RichText::new(label).size(13.0);
     let mut button = egui::Button::new(text.clone());
     if let Some(tone) = tone {
-        text = text.color(Color32::WHITE);
+        text = text.color(if tone == ACCENT { INK } else { Color32::WHITE });
         button = egui::Button::new(text).fill(tone);
     }
     ui.add(button.min_size(vec2(0.0, 30.0)))

@@ -203,6 +203,24 @@ fn audio_loop(inbox: &Receiver<Action>, window: isize, message: u32) {
     }
 }
 
+/// Sets the default output's volume to `percent` (unmuting for any level above zero). Used by the
+/// HUD slider; the caller's thread must be COM-initialised.
+pub fn set_volume_percent(percent: u8) -> Result<()> {
+    // SAFETY: COM calls on objects created here.
+    unsafe {
+        let enumerator: IMMDeviceEnumerator =
+            CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
+        let device = enumerator.GetDefaultAudioEndpoint(eRender, eConsole)?;
+        let endpoint: IAudioEndpointVolume = device.Activate(CLSCTX_ALL, None)?;
+        endpoint
+            .SetMasterVolumeLevelScalar(f32::from(percent.min(100)) / 100.0, std::ptr::null())?;
+        if percent > 0 && endpoint.GetMute()?.as_bool() {
+            endpoint.SetMute(false, std::ptr::null())?;
+        }
+        Ok(())
+    }
+}
+
 /// Moves the default output's volume and returns (percent, muted) afterwards.
 fn apply(delta: i32, toggles: u32) -> Result<(u8, bool)> {
     // SAFETY: COM calls on objects created here, on a COM-initialised thread.

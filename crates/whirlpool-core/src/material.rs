@@ -160,8 +160,7 @@ mod tests {
         );
         assert!(!m.backdrop && m.tint_alpha > 200, "matte is solid");
         for mat in Material::ALL {
-            let look = mat.look(255);
-            assert!(look.tint_alpha <= 255);
+            let _ = mat.look(255);
             assert!(!mat.blurb().is_empty());
         }
     }

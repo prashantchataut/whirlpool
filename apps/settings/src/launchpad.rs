@@ -871,7 +871,11 @@ impl eframe::App for Launchpad {
         }
 
         // Background: swipe to turn a page, click on nothing to close.
-        let background = ui.interact(full, ui.id().with("background"), Sense::click_and_drag());
+        let background = ui.interact(
+            full,
+            ui.scope_id().with("background"),
+            Sense::click_and_drag(),
+        );
         if background.dragged() {
             self.swipe += background.drag_delta().x;
         }
@@ -920,7 +924,7 @@ impl eframe::App for Launchpad {
         let position = if reduced {
             self.page as f32
         } else {
-            ctx.animate_value_with_time(ui.id().with("page"), self.page as f32, 0.22)
+            ctx.animate_value_with_time(ui.scope_id().with("page"), self.page as f32, 0.22)
         };
         let since_reveal = self
             .revealed
@@ -948,7 +952,7 @@ impl eframe::App for Launchpad {
                 let lift = if reduced {
                     f32::from(selected)
                 } else {
-                    ctx.animate_bool_with_time(ui.id().with(("lift", item)), selected, 0.14)
+                    ctx.animate_bool_with_time(ui.scope_id().with(("lift", item)), selected, 0.14)
                 };
                 let order = slot as u32 / grid.columns + slot as u32 % grid.columns;
                 let enter = if reduced || page != self.page {
@@ -997,7 +1001,7 @@ impl eframe::App for Launchpad {
             for page in 0..pages {
                 let center = pos2(left + spacing * page as f32, lay.dots_y);
                 let hit = Rect::from_center_size(center, vec2(spacing, spacing));
-                let response = ui.interact(hit, ui.id().with(("dot", page)), Sense::click());
+                let response = ui.interact(hit, ui.scope_id().with(("dot", page)), Sense::click());
                 if response.clicked() {
                     self.go_to_page(page, grid);
                 }

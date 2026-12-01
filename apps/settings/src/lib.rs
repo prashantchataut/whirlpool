@@ -5,6 +5,7 @@
 //! `--settings`, so there is one program to install and one icon to trust.
 
 mod app;
+mod banner;
 mod chrome;
 mod design;
 mod extras;

@@ -79,6 +79,22 @@ pub fn network() -> Network {
     }
 }
 
+/// The SSID of the connected Wi-Fi network, read from the connection profile (no subprocess).
+#[must_use]
+pub fn wifi_ssid() -> Option<String> {
+    let profile = NetworkInformation::GetInternetConnectionProfile().ok()?;
+    if !profile.IsWlanConnectionProfile().unwrap_or(false) {
+        return None;
+    }
+    let ssid = profile
+        .WlanConnectionProfileDetails()
+        .ok()?
+        .GetConnectedSsid()
+        .ok()?
+        .to_string();
+    (!ssid.is_empty()).then_some(ssid)
+}
+
 /// Posts `message` to `window` whenever the network changes.
 pub struct NetworkWatch {
     token: i64,

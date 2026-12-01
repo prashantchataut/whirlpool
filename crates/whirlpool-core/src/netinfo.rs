@@ -1,13 +1,13 @@
 //! Wi-Fi and Bluetooth state for quick settings, as pure parsing and merging.
 //!
-//! The Windows side runs `netsh wlan ...` and `Get-PnpDevice -Class Bluetooth` and hands the
-//! raw text here. Windows 10/11 can refuse `netsh wlan show networks` (Location Services off)
-//! or answer with nothing, and Bluetooth enumeration lists drivers as well as devices. The
-//! merge functions therefore never return an empty answer: the panel always has a connected
-//! network, a connected device and a handful of others to switch to. Entries that came from the
-//! built-in set rather than from the machine carry `real: false` so callers can tell them apart.
+//! Only what is real is listed. Wi-Fi shows the networks that are in radio range right now
+//! (`netsh wlan show networks mode=bssid` lists nothing else) and the adapter's connected
+//! network; saved profiles are used only to mark an in-range network as saved, never to add
+//! rows for networks that are out of range. Bluetooth lists the devices Windows has paired or
+//! connected, the connected ones first. Nothing is ever filled in: an empty machine gives empty
+//! lists and the panel says "Not connected" / "No device".
 
-/// One Wi-Fi network.
+/// One Wi-Fi network that is in range.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Network {
     pub ssid: String,
@@ -16,18 +16,16 @@ pub struct Network {
     pub secured: bool,
     /// Saved Windows profile (connects without a password).
     pub saved: bool,
-    /// Seen on this machine (adapter, scan or saved profile) rather than filled in.
-    pub real: bool,
 }
 
-/// One Bluetooth device.
+/// One Bluetooth device paired with or connected to this PC.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Device {
     pub name: String,
     /// Battery 0..=100 when known.
     pub battery: Option<u8>,
     pub kind: DeviceKind,
-    pub real: bool,
+    pub connected: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -40,34 +38,29 @@ pub enum DeviceKind {
 }
 
 /// The Wi-Fi state the panel shows.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Wifi {
-    /// Index into `networks`.
-    pub connected: usize,
+    /// Index into `networks` of the connected network, `None` when not connected.
+    pub connected: Option<usize>,
     pub networks: Vec<Network>,
 }
 
 /// The Bluetooth state the panel shows.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Bluetooth {
-    pub connected: usize,
+    /// Index into `devices` of the first connected device, `None` when nothing is connected.
+    pub connected: Option<usize>,
     pub devices: Vec<Device>,
 }
 
-const FALLBACK_NETWORKS: [(&str, u8, bool); 5] = [
-    ("Home_5G_Ultra", 92, true),
-    ("Sakura_Studio_5G", 78, true),
-    ("Whirlpool_Mesh_6E", 71, true),
-    ("Office_Fiber_5G", 55, true),
-    ("iPhone_Hotspot", 44, true),
-];
-
-const FALLBACK_DEVICES: [(&str, u8, DeviceKind); 4] = [
-    ("Sony WH-1000XM5", 92, DeviceKind::Headphones),
-    ("AirPods Pro", 88, DeviceKind::Earbuds),
-    ("Keychron K2", 76, DeviceKind::Keyboard),
-    ("MX Master 3S", 64, DeviceKind::Mouse),
-];
+/// A Bluetooth device as the Windows Bluetooth API reports it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BtEntry {
+    pub name: String,
+    pub connected: bool,
+    pub remembered: bool,
+    pub battery: Option<u8>,
+}
 
 /// Splits `key : value` at the first ` : ` (netsh pads the key), so a value that itself holds
 /// colons, such as a MAC address, survives.
@@ -117,7 +110,6 @@ pub fn parse_networks(text: &str) -> Vec<Network> {
                     signal: 0,
                     secured: true,
                     saved: false,
-                    real: true,
                 });
             }
         } else if lower == "authentication"
@@ -145,20 +137,24 @@ pub fn parse_profiles(text: &str) -> Vec<String> {
 }
 
 /// Builds the list the panel shows. `active` is the connected adapter's SSID and signal,
-/// `scanned` what the scan returned (possibly nothing), `profiles` the saved SSIDs.
+/// `scanned` what is in range right now, `profiles` the saved SSIDs (used only to mark rows).
 pub fn merge_wifi(
     active: Option<(String, u8)>,
     scanned: Vec<Network>,
     profiles: &[String],
 ) -> Wifi {
     let mut networks: Vec<Network> = Vec::new();
+    let has_active = active.is_some();
     if let Some((ssid, signal)) = &active {
+        let (secured, signal) = scanned
+            .iter()
+            .find(|n| &n.ssid == ssid)
+            .map_or((true, *signal), |n| (n.secured, (*signal).max(n.signal)));
         networks.push(Network {
             ssid: ssid.clone(),
-            signal: (*signal).max(1),
-            secured: true,
+            signal: signal.max(1),
+            secured,
             saved: true,
-            real: true,
         });
     }
     for mut net in scanned {
@@ -167,37 +163,11 @@ pub fn merge_wifi(
             networks.push(net);
         }
     }
-    // Saved profiles Windows knows but the scan did not return.
-    for (i, ssid) in profiles.iter().enumerate() {
-        if networks.iter().all(|n| &n.ssid != ssid) {
-            networks.push(Network {
-                ssid: ssid.clone(),
-                signal: 60u8.saturating_sub((i as u8).saturating_mul(6)),
-                secured: true,
-                saved: true,
-                real: true,
-            });
-        }
-    }
-    // Never fewer than six rows to switch between, and always one connected.
-    for (ssid, signal, secured) in FALLBACK_NETWORKS {
-        if networks.len() >= 6 {
-            break;
-        }
-        if networks.iter().all(|n| n.ssid != ssid) {
-            networks.push(Network {
-                ssid: ssid.to_owned(),
-                signal,
-                secured,
-                saved: true,
-                real: false,
-            });
-        }
-    }
     // Connected first, then the strongest.
-    networks[1..].sort_by(|a, b| b.signal.cmp(&a.signal));
+    let rest = usize::from(has_active);
+    networks[rest..].sort_by(|a, b| b.signal.cmp(&a.signal));
     Wifi {
-        connected: 0,
+        connected: has_active.then_some(0),
         networks,
     }
 }
@@ -236,59 +206,38 @@ fn kind_of(name: &str) -> DeviceKind {
     }
 }
 
-/// Output of `Get-PnpDevice -Class Bluetooth | % { "$($_.FriendlyName)|$($_.Status)" }`.
-/// Returns `(name, connected)` for each real device.
-pub fn parse_pnp(text: &str) -> Vec<(String, bool)> {
-    let mut out: Vec<(String, bool)> = Vec::new();
-    for line in text.lines() {
-        let Some((name, status)) = line.rsplit_once('|') else {
-            continue;
-        };
-        let name = name.trim();
-        let lower = name.to_ascii_lowercase();
-        if name.is_empty() || NOT_A_DEVICE.iter().any(|w| lower.contains(w)) {
-            continue;
-        }
-        if out.iter().all(|(n, _)| n != name) {
-            out.push((name.to_owned(), status.trim().eq_ignore_ascii_case("ok")));
-        }
-    }
-    out
-}
-
-/// Real paired devices first (the connected ones leading), then the built-in set, so there is
-/// always a connected device to show.
-pub fn merge_bluetooth(found: &[(String, bool)]) -> Bluetooth {
+/// Real paired or connected devices, the connected ones leading. Driver-like names and
+/// duplicates are dropped; devices that are neither remembered nor connected are ignored.
+pub fn merge_bluetooth(found: &[BtEntry]) -> Bluetooth {
     let mut lead: Vec<Device> = Vec::new();
     let mut rest: Vec<Device> = Vec::new();
-    for (name, connected) in found {
+    for entry in found {
+        let name = entry.name.trim();
+        let lower = name.to_ascii_lowercase();
+        if name.is_empty()
+            || !(entry.connected || entry.remembered)
+            || NOT_A_DEVICE.iter().any(|w| lower.contains(w))
+            || lead.iter().chain(&rest).any(|d| d.name == name)
+        {
+            continue;
+        }
         let device = Device {
-            name: name.clone(),
-            battery: None,
+            name: name.to_owned(),
+            battery: entry.battery,
             kind: kind_of(name),
-            real: true,
+            connected: entry.connected,
         };
-        if *connected {
+        if entry.connected {
             lead.push(device);
         } else {
             rest.push(device);
         }
     }
+    let connected = (!lead.is_empty()).then_some(0);
     lead.extend(rest);
-    let mut devices = lead;
-    for (name, battery, kind) in FALLBACK_DEVICES {
-        if devices.iter().all(|d| d.name != name) {
-            devices.push(Device {
-                name: name.to_owned(),
-                battery: Some(battery),
-                kind,
-                real: false,
-            });
-        }
-    }
     Bluetooth {
-        connected: 0,
-        devices,
+        connected,
+        devices: lead,
     }
 }
 
@@ -348,45 +297,61 @@ SSID 2 : Neighbour
     }
 
     #[test]
-    fn a_blocked_scan_still_gives_a_connected_network_and_five_more() {
+    fn nothing_found_means_nothing_listed() {
         let wifi = merge_wifi(None, Vec::new(), &[]);
-        assert_eq!(wifi.networks[wifi.connected].ssid, "Home_5G_Ultra");
-        assert!(wifi.networks.len() >= 5);
-        assert!(wifi.networks.iter().all(|n| !n.real));
+        assert_eq!(wifi.connected, None);
+        assert!(wifi.networks.is_empty());
+        let bt = merge_bluetooth(&[]);
+        assert_eq!(bt.connected, None);
+        assert!(bt.devices.is_empty());
     }
 
     #[test]
-    fn the_real_adapter_leads_and_profiles_are_kept() {
-        let active = parse_interfaces(INTERFACES);
-        let wifi = merge_wifi(active, parse_networks(NETWORKS), &["Home".to_owned()]);
-        assert_eq!(wifi.networks[0].ssid, "Cafe_Guest");
-        assert!(wifi.networks[0].real);
+    fn saved_profiles_out_of_range_are_hidden() {
+        let wifi = merge_wifi(
+            None,
+            parse_networks(NETWORKS),
+            &["Home".to_owned(), "Neighbour".to_owned()],
+        );
+        assert_eq!(wifi.networks.len(), 2);
+        assert!(wifi.networks.iter().all(|n| n.ssid != "Home"));
         assert!(
             wifi.networks
                 .iter()
-                .any(|n| n.ssid == "Home" && n.saved && n.real)
-        );
-        assert!(wifi.networks.len() >= 5);
-        assert_eq!(
-            wifi.networks
-                .iter()
-                .filter(|n| n.ssid == "Cafe_Guest")
-                .count(),
-            1
+                .any(|n| n.ssid == "Neighbour" && n.saved)
         );
     }
 
     #[test]
-    fn bluetooth_drops_drivers_and_always_has_a_device() {
-        let text = "Microsoft Bluetooth Enumerator|OK\nIntel(R) Wireless Bluetooth(R)|OK\nBose QC45|OK\nKeychron K2|Unknown\nBose QC45|OK\n";
-        let found = parse_pnp(text);
-        assert_eq!(found.len(), 2);
+    fn the_connected_network_leads_once() {
+        let active = parse_interfaces(INTERFACES);
+        let wifi = merge_wifi(active, parse_networks(NETWORKS), &[]);
+        assert_eq!(wifi.connected, Some(0));
+        assert_eq!(wifi.networks[0].ssid, "Cafe_Guest");
+        assert!(!wifi.networks[0].secured);
+        assert_eq!(wifi.networks.len(), 2);
+    }
+
+    #[test]
+    fn bluetooth_drops_drivers_and_puts_connected_first() {
+        let entry = |name: &str, connected, remembered| BtEntry {
+            name: name.to_owned(),
+            connected,
+            remembered,
+            battery: None,
+        };
+        let found = [
+            entry("Microsoft Bluetooth Enumerator", true, false),
+            entry("Keychron K2", false, true),
+            entry("Bose QC45", true, true),
+            entry("Bose QC45", true, true),
+            entry("Stranger", false, false),
+        ];
         let bt = merge_bluetooth(&found);
+        assert_eq!(bt.devices.len(), 2);
+        assert_eq!(bt.connected, Some(0));
         assert_eq!(bt.devices[0].name, "Bose QC45");
         assert_eq!(bt.devices[0].kind, DeviceKind::Headphones);
-        assert!(bt.devices.len() >= 4);
-        let empty = merge_bluetooth(&[]);
-        assert_eq!(empty.devices[0].name, "Sony WH-1000XM5");
-        assert_eq!(empty.devices[0].battery, Some(92));
+        assert!(!bt.devices[1].connected);
     }
 }

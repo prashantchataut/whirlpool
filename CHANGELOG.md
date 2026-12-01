@@ -1,3 +1,13 @@
+## 4.5.0
+
+- Wi-Fi lists only networks in radio range; saved profiles only mark in-range rows. Bluetooth lists only real paired or connected devices (Win32 Bluetooth API). All demo networks and devices are gone from the app.
+- Volume and brightness HUD redrawn as the quick settings pill slider (316x60 pill, 44 px track, frosted thumb with the icon inside, percentage label, wallpaper accent) and it can be dragged.
+- Dynamic Island state machine (critically damped springs) with charging (Glow Edge and Aurora), Wi-Fi and Bluetooth notices and an expanded media card; `whirlpool --island charging|aurora|wifi|bluetooth|expand`.
+- Settings: six-tab sidebar, rose-obsidian palette, live desktop preview banner, Sakura Serenity (Live) and Kyoto Torii Mist (Live) preview layers.
+- Memory: thumbnails at 320 px, wallpaper tint kept in the config, working set trimmed on close, release profile thin LTO, `strip = "symbols"`.
+
+Not done in this release (see STATUS.md): the native bottom-edge bar with the right status pill, a desktop-level live wallpaper window, click-to-expand on the island, SMTC data in the expanded card.
+
 # Changelog / Cambios
 
 Each release lists its changes in English and in Spanish. The release workflow

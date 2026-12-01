@@ -294,7 +294,7 @@ fn card(ui: &mut Ui, entry: &Entry, unread: bool, now: u64) -> bool {
         );
         let hit = ui.interact(
             x,
-            ui.id().with(("dismiss", entry.at_ms, &entry.title)),
+            ui.scope_id().with(("dismiss", entry.at_ms, &entry.title)),
             Sense::click(),
         );
         let color = if hit.hovered() {

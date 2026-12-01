@@ -16,7 +16,7 @@ use windows::{
         System::Threading::{
             CreateEventW, EVENT_MODIFY_STATE, NORMAL_PRIORITY_CLASS, OpenEventW, OpenProcess,
             PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, SYNCHRONIZATION_SYNCHRONIZE, SetEvent,
-            TerminateProcess, WaitForMultipleObjects, WaitForSingleObject,
+            TerminateProcess, WaitForSingleObject,
         },
         UI::{
             Input::KeyboardAndMouse::{
