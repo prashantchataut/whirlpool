@@ -91,11 +91,6 @@ pub struct Info {
     pub progress: f32,
     /// Live audio levels, 0 to 1 (an `IAudioMeterInformation` peak spread over four bars).
     pub levels: [f32; 4],
-    /// The player reports artwork; the overlay paints it over the placeholder tile.
-    pub has_art: bool,
-    /// Position and length of the track, for the times beside the progress hairline.
-    pub elapsed_secs: u32,
-    pub duration_secs: u32,
 }
 
 impl Default for Info {
@@ -110,9 +105,6 @@ impl Default for Info {
             artist: String::new(),
             progress: 0.0,
             levels: [0.0; 4],
-            has_art: false,
-            elapsed_secs: 0,
-            duration_secs: 0,
         }
     }
 }
@@ -129,8 +121,6 @@ pub struct Island {
     /// Seconds of charging scene left; `None` holds it (the settings preview).
     charge_left: Option<f32>,
     expanded: bool,
-    /// Music is playing: keep the resting pill and its live waveform on screen.
-    music: bool,
     pub glow: Glow,
     pub info: Info,
     clock: f32,
@@ -156,7 +146,6 @@ impl Island {
             charging: false,
             charge_left: None,
             expanded: false,
-            music: false,
             glow: Glow::Edge,
             info: Info::default(),
             clock: 0.0,
@@ -214,12 +203,6 @@ impl Island {
         self.set_expanded(!self.expanded);
     }
 
-    /// Music is playing (or not): the resting pill and its waveform stay on screen either way.
-    /// This does not morph anything; it only stops the island from closing at rest.
-    pub fn set_music(&mut self, on: bool) {
-        self.music = on;
-    }
-
     /// Opens the island for a Wi-Fi or Bluetooth event for [`NOTICE_SECS`].
     pub fn notify(&mut self, notice: Notice) {
         self.notice = Some((notice, NOTICE_SECS));
@@ -250,11 +233,7 @@ impl Island {
     /// True while the island has nothing to show and has finished shrinking: the overlay can go.
     #[must_use]
     pub fn at_rest(&self) -> bool {
-        self.mode == Mode::Idle
-            && !self.music
-            && self.w.is_settled()
-            && self.h.is_settled()
-            && self.r.is_settled()
+        self.mode == Mode::Idle && self.w.is_settled() && self.h.is_settled() && self.r.is_settled()
     }
 
     /// Advances by `dt` seconds (any frame duration is stable). Returns whether another frame
@@ -392,11 +371,6 @@ pub struct TextSlot {
     pub max_width: f32,
 }
 
-/// `m:ss`, for the times beside the progress hairline.
-fn format_time(secs: u32) -> String {
-    format!("{}:{:02}", secs / 60, secs % 60)
-}
-
 #[must_use]
 pub fn text_slots(island: &Island) -> Vec<TextSlot> {
     let (w, h, _) = island.shape();
@@ -506,7 +480,7 @@ pub fn text_slots(island: &Island) -> Vec<TextSlot> {
             } else {
                 info.artist.clone()
             };
-            let mut expanded = vec![
+            vec![
                 slot(
                     title,
                     88.0,
@@ -552,31 +526,7 @@ pub fn text_slots(island: &Island) -> Vec<TextSlot> {
                     0.9,
                     60.0,
                 ),
-            ];
-            if info.duration_secs > 0 {
-                expanded.push(slot(
-                    format_time(info.elapsed_secs),
-                    18.0,
-                    76.0,
-                    10.0,
-                    false,
-                    Align::Left,
-                    0.55,
-                    60.0,
-                ));
-                let left = info.duration_secs.saturating_sub(info.elapsed_secs);
-                expanded.push(slot(
-                    format!("-{}", format_time(left)),
-                    w - 18.0,
-                    76.0,
-                    10.0,
-                    false,
-                    Align::Right,
-                    0.55,
-                    60.0,
-                ));
-            }
-            expanded
+            ]
         }
     }
 }
@@ -957,22 +907,19 @@ fn sample(
             }
         }
         Mode::Expanded => {
-            if !info.has_art {
-                // Artwork tile with a gradient and a note. The overlay paints the real cover
-                // over this tile when the player reports one.
-                let art = round_rect_sd(u, v, 18.0 + 28.0, 16.0 + 28.0, 56.0, 56.0, 14.0);
-                let g = ((u - 18.0) / 56.0 + (v - 16.0) / 56.0) * 0.5;
-                ink(
-                    mix(accent, [0.25, 0.2, 0.35], g.clamp(0.0, 1.0)),
-                    smooth(0.6, -0.6, art),
-                );
-                // A music note: head, stem and flag.
-                let (nx, ny) = (u - 46.0, v - 44.0);
-                let head = smooth(3.4, 2.4, ((nx + 2.0).powi(2) + (ny - 8.0).powi(2)).sqrt());
-                let stem = stroke(nx, ny, (1.0, 8.0), (1.0, -9.0), 1.1);
-                let flag = stroke(nx, ny, (1.0, -9.0), (7.0, -5.0), 1.1);
-                ink([0.1, 0.07, 0.12], head.max(stem).max(flag));
-            }
+            // Artwork tile with a gradient and a note.
+            let art = round_rect_sd(u, v, 18.0 + 28.0, 16.0 + 28.0, 56.0, 56.0, 14.0);
+            let g = ((u - 18.0) / 56.0 + (v - 16.0) / 56.0) * 0.5;
+            ink(
+                mix(accent, [0.25, 0.2, 0.35], g.clamp(0.0, 1.0)),
+                smooth(0.6, -0.6, art),
+            );
+            // A music note: head, stem and flag.
+            let (nx, ny) = (u - 46.0, v - 44.0);
+            let head = smooth(3.4, 2.4, ((nx + 2.0).powi(2) + (ny - 8.0).powi(2)).sqrt());
+            let stem = stroke(nx, ny, (1.0, 8.0), (1.0, -9.0), 1.1);
+            let flag = stroke(nx, ny, (1.0, -9.0), (7.0, -5.0), 1.1);
+            ink([0.1, 0.07, 0.12], head.max(stem).max(flag));
             // Live visualiser on the right.
             for i in 0..4u8 {
                 let level = if info.playing {
@@ -1172,22 +1119,6 @@ mod tests {
         assert!(island.content_alpha() < 0.01);
         settle(&mut island);
         assert!((island.content_alpha() - 1.0).abs() < 1e-3);
-    }
-
-    #[test]
-    fn expanded_slots_show_the_times_when_the_length_is_known() {
-        let mut island = Island::new();
-        island.toggle_expanded();
-        island.info.duration_secs = 245;
-        island.info.elapsed_secs = 65;
-        let slots = text_slots(&island);
-        let texts: Vec<&str> = slots.iter().map(|slot| slot.text.as_str()).collect();
-        assert!(texts.contains(&"1:05"), "elapsed present: {texts:?}");
-        assert!(texts.contains(&"-3:00"), "remaining present: {texts:?}");
-        island.info.duration_secs = 0;
-        island.info.elapsed_secs = 0;
-        let slots = text_slots(&island);
-        assert_eq!(slots.len(), 4, "no times without a known length");
     }
 
     #[test]
