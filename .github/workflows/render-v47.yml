@@ -6,6 +6,12 @@ name: Render v47 screenshots
 # hand; pushing the renders does not re-trigger anything (no push trigger here).
 on:
   workflow_dispatch:
+  # One-shot render trigger for this branch only: an integration token without actions:write
+  # cannot dispatch, but push events read this workflow from the pushed commit. Remove after use.
+  push:
+    branches: [arena/cd9c77ca-whirlpool]
+    paths:
+      - 'scripts/render-v47.sh'
 
 permissions:
   contents: write

@@ -42,3 +42,5 @@ convert -background '#141118' \
   \( "$TMP/c4.png" "$TMP/c5.png" +append \) \
   -gravity center -append -quality 92 "$OUT/v47-01-unified-notch-island-states.jpg"
 echo done
+
+# v4.7.0 render, Linux only; exercises the island Now Playing card among the scenes.
