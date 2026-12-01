@@ -10,8 +10,8 @@ use std::cell::{Cell, RefCell};
 
 use windows::Win32::{
     Media::Audio::{
-        IMMDeviceEnumerator, MMDeviceEnumerator, eConsole, eRender,
-        Endpoints::IAudioMeterInformation,
+        Endpoints::IAudioMeterInformation, IMMDeviceEnumerator, MMDeviceEnumerator, eConsole,
+        eRender,
     },
     System::Com::{CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx},
 };
