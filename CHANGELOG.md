@@ -6,6 +6,11 @@
 - Settings: six-tab sidebar, rose-obsidian palette, live desktop preview banner, Sakura Serenity (Live) and Kyoto Torii Mist (Live) preview layers.
 - Memory: thumbnails at 320 px, wallpaper tint kept in the config, working set trimmed on close, release profile thin LTO, `strip = "symbols"`.
 
+- Settings polish: 228 px sidebar with the brand header (version pill in the wallpaper accent, live memory pill), 40 px nav items whose labels shrink to fit instead of spilling out, 44x24 pill switches, 54 px rows, segmented pill bars for short option lists, and a wallpaper gallery of 16:10 cards with a real thumbnail, a `LIVE` or `4K` badge and the wallpaper's pastel dot.
+- The preview banner has five trigger chips (charging glow, Wi-Fi toast, Bluetooth toast, volume pill HUD, live particles). Each plays in the miniature and, through `whirlpool --island ...` / `--hud ...`, on the running desktop.
+- Fix: the resting Dynamic Island turned solid green while a Bluetooth device was connected (the battery dot's coverage was computed with `min` instead of the signed distance). Covered by a new test.
+- `scripts/render-v45.sh` renders the verification screenshots on Linux (Xvfb + software GL) from the same code the app uses.
+
 Not done in this release (see STATUS.md): the native bottom-edge bar with the right status pill, a desktop-level live wallpaper window, click-to-expand on the island, SMTC data in the expanded card.
 
 # Changelog / Cambios

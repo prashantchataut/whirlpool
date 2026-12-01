@@ -133,7 +133,7 @@ impl App {
                 let sun: Option<egui::TextureHandle> =
                     ctx.data(|d| d.get_temp(egui::Id::new("sun")));
                 let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
-                for (tex, y) in [(self.hud.as_ref(), 330.0), (sun.as_ref(), 450.0)] {
+                for (tex, y) in [(self.hud.as_ref(), 330.0), (sun.as_ref(), 500.0)] {
                     if let Some(tex) = tex {
                         let size = tex.size_vec2();
                         painter.image(
@@ -145,7 +145,11 @@ impl App {
                     }
                 }
             }
-            s if s.starts_with("island-") || s == "bar" || s.starts_with("live-") => {
+            s if s.starts_with("island-")
+                || s == "bar"
+                || s.starts_with("live-")
+                || s == "desktop" =>
+            {
                 if self.frame == 0 {
                     match s {
                         "island-charging" => self.banner.set_charging(true),
@@ -153,11 +157,20 @@ impl App {
                             self.banner.island.glow = Glow::Aurora;
                             self.banner.set_charging(true);
                         }
-                        "island-wifi" => self.banner.test_notice(Some("Home_5G_Ultra")),
-                        "island-bt" => {
-                            self.banner.test_notice(None);
-                            self.banner.test_notice(None);
+                        "island-wifi" => {
+                            self.banner
+                                .island
+                                .notify(whirlpool_core::dynisland::Notice::Wifi {
+                                    ssid: "Home_5G_Ultra".into(),
+                                })
                         }
+                        "island-bt" => self.banner.island.notify(
+                            whirlpool_core::dynisland::Notice::Bluetooth {
+                                name: "Sony WH-1000XM5".into(),
+                                connected: true,
+                                battery: Some(82),
+                            },
+                        ),
                         "island-expanded" => {
                             let info = &mut self.banner.island.info;
                             info.playing = true;
@@ -183,7 +196,11 @@ impl App {
                     "live-kyoto" => Some(Kind::Kyoto),
                     _ => None,
                 };
-                let area = Rect::from_center_size(full.center(), vec2(1280.0, 720.0));
+                let area = if s == "desktop" {
+                    full
+                } else {
+                    Rect::from_center_size(full.center(), vec2(1280.0, 720.0))
+                };
                 let wall = self.wall.clone();
                 ui.scope_builder(egui::UiBuilder::new().max_rect(area), |ui| {
                     self.banner.show(
@@ -194,158 +211,20 @@ impl App {
                             accent,
                             ssid: None,
                             battery: Some(88),
-                            quick_open: s == "bar",
-                            controls: false,
-                            max_width: 1280.0,
-                        },
-                    );
-                });
-            }
-            "settings" => {
-                let palette = ui::Palette::for_mode(true);
-                painter.rect_filled(full, CornerRadius::ZERO, palette.window);
-                let side = Rect::from_min_max(pos2(0.0, 0.0), pos2(220.0, H));
-                painter.rect_filled(side, CornerRadius::ZERO, palette.sidebar);
-                painter.line_segment(
-                    [side.right_top(), side.right_bottom()],
-                    Stroke::new(1.0, palette.border),
-                );
-                painter.text(
-                    pos2(20.0, 34.0),
-                    egui::Align2::LEFT_CENTER,
-                    "Whirlpool",
-                    ui::heading(18.0),
-                    palette.text,
-                );
-                let badge = Rect::from_min_size(pos2(118.0, 25.0), vec2(34.0, 18.0));
-                painter.rect_filled(badge, CornerRadius::same(9), ui::ACCENT);
-                painter.text(
-                    badge.center(),
-                    egui::Align2::CENTER_CENTER,
-                    "v4.5",
-                    ui::heading(10.5),
-                    ui::INK,
-                );
-                let search = Rect::from_min_size(pos2(14.0, 62.0), vec2(192.0, 34.0));
-                painter.rect_filled(
-                    search,
-                    CornerRadius::same(10),
-                    Color32::from_white_alpha(14),
-                );
-                icons::paint(
-                    &painter,
-                    Rect::from_center_size(
-                        search.left_center() + vec2(16.0, 0.0),
-                        vec2(15.0, 15.0),
-                    ),
-                    icons::Icon::Search,
-                    palette.muted,
-                );
-                painter.text(
-                    search.left_center() + vec2(32.0, 0.0),
-                    egui::Align2::LEFT_CENTER,
-                    "Search settings",
-                    egui::FontId::proportional(13.0),
-                    palette.muted,
-                );
-                let tabs = [
-                    ("Wallpapers & Live Themes", icons::Icon::Palette),
-                    ("Dynamic Island", icons::Icon::Bar),
-                    ("Dock & Bottom Bar", icons::Icon::Dock),
-                    ("Quick Settings & HUD", icons::Icon::Sparkle),
-                    ("Network & Bluetooth", icons::Icon::Wifi),
-                    ("Performance & System", icons::Icon::System),
-                ];
-                for (i, (label, icon)) in tabs.into_iter().enumerate() {
-                    let y = 118.0 + i as f32 * 42.0 + if i >= 3 { 22.0 } else { 0.0 };
-                    if i == 0 || i == 3 {
-                        painter.text(
-                            pos2(22.0, y - 14.0),
-                            egui::Align2::LEFT_CENTER,
-                            if i == 0 { "CUSTOMIZE" } else { "SYSTEM" },
-                            ui::heading(10.5),
-                            palette.muted,
-                        );
-                    }
-                    let row = Rect::from_min_size(pos2(12.0, y), vec2(196.0, 38.0));
-                    let selected = i == 0;
-                    if selected {
-                        painter.rect_filled(
-                            row,
-                            CornerRadius::same(10),
-                            ui::ACCENT.gamma_multiply(0.20),
-                        );
-                    }
-                    let ink = if selected {
-                        palette.accent_ink
-                    } else {
-                        palette.text
-                    };
-                    icons::paint(
-                        &painter,
-                        Rect::from_center_size(
-                            row.left_center() + vec2(24.0, 0.0),
-                            vec2(20.0, 20.0),
-                        ),
-                        icon,
-                        ink,
-                    );
-                    painter.text(
-                        row.left_center() + vec2(46.0, 0.0),
-                        egui::Align2::LEFT_CENTER,
-                        label,
-                        egui::FontId::proportional(13.5),
-                        ink,
-                    );
-                }
-                let area = Rect::from_min_max(pos2(252.0, 26.0), pos2(W - 40.0, H));
-                let wall = self.wall.clone();
-                let banner = &mut self.banner;
-                ui.scope_builder(egui::UiBuilder::new().max_rect(area), |ui| {
-                    ui.label(
-                        egui::RichText::new("Wallpapers & Live Themes")
-                            .font(ui::heading(28.0))
-                            .color(palette.text),
-                    );
-                    ui.label(
-                        egui::RichText::new(
-                            "4K and live animated wallpapers, with a live preview of your desktop",
-                        )
-                        .size(13.5)
-                        .color(palette.muted),
-                    );
-                    ui.add_space(14.0);
-                    banner.show(
-                        ui,
-                        &banner::Scene {
-                            wallpaper: Some(&wall),
-                            live: Some(Kind::Sakura),
-                            accent,
-                            ssid: None,
-                            battery: Some(88),
                             quick_open: false,
-                            controls: true,
-                            max_width: 640.0,
+                            controls: false,
+                            max_width: if s == "desktop" { W } else { 1280.0 },
+                            bt_device: Some(("Sony WH-1000XM5", Some(82))),
+                            desktop_height: if s == "desktop" { Some(H) } else { None },
                         },
                     );
-                    ui.add_space(16.0);
-                    ui::card(ui, Some("Live wallpapers"), |ui| {
-                        for (n, kind) in Kind::ALL.into_iter().enumerate() {
-                            if n > 0 {
-                                ui::divider(ui);
-                            }
-                            ui::row(ui, kind.title(), Some(kind.blurb()), 150.0, |ui| {
-                                if n == 0 {
-                                    ui::push(ui, "Live · Turn off", None);
-                                } else {
-                                    ui::push(ui, "Apply live", Some(ui::ACCENT));
-                                }
-                            });
-                        }
-                    });
                 });
             }
+            "settings" | "settings-island" => self.draw_settings(ui, scene == "settings-island"),
             _ => {}
+        }
+        if scene == "desktop" {
+            self.draw_qs_panel(ui);
         }
         self.frame += 1;
         if self.frame == capture_at {
@@ -364,6 +243,335 @@ impl App {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
         ctx.request_repaint();
+    }
+}
+
+impl App {
+    /// The real quick settings panel over the bottom-right corner, frosted like the Windows one.
+    fn draw_qs_panel(&mut self, ui: &mut egui::Ui) {
+        let ctx = ui.ctx().clone();
+        let rect = Self::panel_rect();
+        if self.backdrop.is_none() {
+            // The screen behind the panel, cropped like `chrome::capture` does, then frosted.
+            let (x0, y0, w, h) = (
+                rect.left() as usize,
+                rect.top() as usize,
+                rect.width() as usize,
+                rect.height() as usize,
+            );
+            let mut crop = Image::new(w, h);
+            for y in 0..h {
+                let s = ((y0 + y) * W as usize + x0) * 4;
+                crop.rgba[y * w * 4..(y + 1) * w * 4]
+                    .copy_from_slice(&self.shot.rgba[s..s + w * 4]);
+            }
+            self.backdrop = Some(design::Backdrop::new(&ctx, Some(crop), 2, 8));
+        }
+        let panel = ui.painter().clone();
+        design::drop_shadow(&panel, rect, qs_view::RADIUS, 28, 10, 90);
+        // Same glass as quick.rs: frosted screen, tinted wash, 1 px border.
+        let clip = panel.with_clip_rect(rect);
+        self.backdrop
+            .as_ref()
+            .unwrap()
+            .paint(&clip, rect, self.look.surface, self.look.surface);
+        // Round the corners by masking with the wallpaper corners.
+        let r = f32::from(qs_view::RADIUS);
+        panel.rect_stroke(
+            rect.shrink(0.5),
+            CornerRadius::same(qs_view::RADIUS),
+            Stroke::new(1.0, Color32::from_white_alpha(31)),
+            StrokeKind::Inside,
+        );
+        let _ = r;
+
+        let events = ui
+            .scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
+                qs_view::paint(ui, &mut self.model, &self.look, rect, 1.0)
+            })
+            .inner;
+        for e in events {
+            self.log.push(format!("{e:?}"));
+        }
+    }
+}
+
+/// A 320x200 cover-fit thumbnail of a wallpaper, and the pastel the shell takes from it.
+fn thumb(ctx: &egui::Context, name: &str) -> (egui::TextureHandle, [u8; 3]) {
+    let path = format!("assets/wallpapers/{name}.jpg");
+    let mut dec = jpeg_decoder::Decoder::new(BufReader::new(File::open(path).expect("wallpaper")));
+    let px = dec.decode().expect("decode");
+    let info = dec.info().expect("info");
+    let (sw, sh) = (info.width as usize, info.height as usize);
+    let (tw, th) = (320usize, 200usize);
+    let scale = (tw as f32 / sw as f32).max(th as f32 / sh as f32);
+    let (cw, ch) = ((tw as f32 / scale) as usize, (th as f32 / scale) as usize);
+    let (ox, oy) = ((sw - cw) / 2, (sh - ch) / 2);
+    let mut rgba = Vec::with_capacity(tw * th * 4);
+    let mut bgra = Vec::with_capacity(tw * th * 4);
+    for y in 0..th {
+        for x in 0..tw {
+            let sx = (ox + (x as f32 / scale) as usize).min(sw - 1);
+            let sy = (oy + (y as f32 / scale) as usize).min(sh - 1);
+            let i = (sy * sw + sx) * 3;
+            rgba.extend_from_slice(&[px[i], px[i + 1], px[i + 2], 255]);
+            bgra.extend_from_slice(&[px[i + 2], px[i + 1], px[i], 255]);
+        }
+    }
+    let profile = whirlpool_core::tint::profile_from_bgra(tw, th, &bgra);
+    let vivid = profile
+        .and_then(|p| p.vivid)
+        .or(profile.map(|p| p.average))
+        .unwrap_or([0xe2, 0xc1, 0xcd]);
+    (
+        ctx.load_texture(
+            format!("thumb-{name}"),
+            egui::ColorImage::from_rgba_unmultiplied([tw, th], &rgba),
+            egui::TextureOptions::LINEAR,
+        ),
+        whirlpool_core::tint::mix(vivid, [255, 255, 255], 0.58),
+    )
+}
+
+impl App {
+    /// The real Settings layout, built from the same `ui` helpers the app uses: brand header,
+    /// 40 px nav items, the desktop banner with its trigger chips, wallpaper cards, pill rows.
+    fn draw_settings(&mut self, ui: &mut egui::Ui, island_tab: bool) {
+        use whirlpool_core::livewall::Kind;
+        let ctx = ui.ctx().clone();
+        let palette = ui::Palette::for_mode(true);
+        let accent_rgb = [0xe2, 0xc1, 0xcd];
+        let accent = Color32::from_rgb(accent_rgb[0], accent_rgb[1], accent_rgb[2]);
+        let painter = ui.painter().clone();
+        let full = Rect::from_min_size(pos2(0.0, 0.0), vec2(W, H));
+        painter.rect_filled(full, CornerRadius::ZERO, palette.window);
+        let side = Rect::from_min_max(pos2(0.0, 0.0), pos2(228.0, H));
+        painter.rect_filled(side, CornerRadius::ZERO, palette.sidebar);
+        painter.line_segment(
+            [side.right_top(), side.right_bottom()],
+            Stroke::new(1.0, palette.border),
+        );
+
+        let selected = if island_tab { 1 } else { 0 };
+        ui.scope_builder(
+            egui::UiBuilder::new().max_rect(Rect::from_min_max(pos2(12.0, 18.0), pos2(216.0, H))),
+            |ui| {
+                ui::brand_header(ui, None, Some("7.4 MB"), "4.5.0", accent, false);
+                ui.add_space(18.0);
+                let mut query = String::new();
+                let field = ui.add(
+                    egui::TextEdit::singleline(&mut query)
+                        .hint_text("Search settings")
+                        .desired_width(f32::INFINITY)
+                        .margin(egui::Margin {
+                            left: 34,
+                            right: 10,
+                            top: 9,
+                            bottom: 9,
+                        }),
+                );
+                icons::paint(
+                    ui.painter(),
+                    Rect::from_center_size(
+                        field.rect.left_center() + vec2(18.0, 0.0),
+                        vec2(17.0, 17.0),
+                    ),
+                    icons::Icon::Search,
+                    palette.muted,
+                );
+                ui.add_space(14.0);
+                let groups: [(&str, [(&str, icons::Icon); 3]); 2] = [
+                    (
+                        "CUSTOMIZE",
+                        [
+                            ("Wallpapers & Live Themes", icons::Icon::Palette),
+                            ("Dynamic Island", icons::Icon::Bar),
+                            ("Bottom Bar & Dock", icons::Icon::Dock),
+                        ],
+                    ),
+                    (
+                        "SYSTEM",
+                        [
+                            ("Quick Settings & HUD", icons::Icon::Sparkle),
+                            ("Wi-Fi & Bluetooth", icons::Icon::Wifi),
+                            ("Performance & System", icons::Icon::System),
+                        ],
+                    ),
+                ];
+                let mut n = 0;
+                for (group, items) in groups {
+                    ui.add_space(8.0);
+                    ui.label(
+                        egui::RichText::new(group)
+                            .font(ui::heading(10.5))
+                            .extra_letter_spacing(1.1)
+                            .color(palette.muted),
+                    );
+                    ui.add_space(4.0);
+                    for (label, icon) in items {
+                        ui::nav_item(ui, icon, label, n == selected, false, accent);
+                        ui.add_space(2.0);
+                        n += 1;
+                    }
+                }
+            },
+        );
+
+        let col_x = 228.0 + (W - 228.0 - 780.0) / 2.0;
+        let area = Rect::from_min_max(pos2(col_x, 26.0), pos2(col_x + 780.0, H + 2000.0));
+        let wall = self.wall.clone();
+        type Thumbs = Vec<(String, egui::TextureHandle, [u8; 3])>;
+        let cached: Option<Thumbs> = ctx.data(|d| d.get_temp(egui::Id::new("thumbs")));
+        let thumbs: Thumbs = match cached {
+            Some(t) => t,
+            None => {
+                let t: Thumbs = [
+                    "sakura-serenity",
+                    "kyoto-torii",
+                    "sakura-bloom",
+                    "fuji-blossom",
+                    "misty-forest",
+                    "tokyo-rain",
+                ]
+                .iter()
+                .map(|n| {
+                    let (t, c) = thumb(&ctx, n);
+                    (n.to_string(), t, c)
+                })
+                .collect();
+                ctx.data_mut(|d| d.insert_temp(egui::Id::new("thumbs"), t.clone()));
+                t
+            }
+        };
+        let live_kind = if self.frame % 2000 < 1999 {
+            Some(Kind::Sakura)
+        } else {
+            None
+        };
+        let banner = &mut self.banner;
+        ui.scope_builder(egui::UiBuilder::new().max_rect(area), |ui| {
+            let (title, sub) = if island_tab {
+                (
+                    "Dynamic Island",
+                    "Island style, media visualizer, Wi-Fi and Bluetooth notices, charging glow",
+                )
+            } else {
+                (
+                    "Wallpapers & Live Themes",
+                    "4K and live animated wallpapers, with a live preview of your desktop",
+                )
+            };
+            ui.label(
+                egui::RichText::new(title)
+                    .font(ui::heading(28.0))
+                    .color(palette.text),
+            );
+            ui.add_space(2.0);
+            ui.label(egui::RichText::new(sub).size(13.5).color(palette.muted));
+            ui.add_space(16.0);
+            banner.show(
+                ui,
+                &banner::Scene {
+                    wallpaper: Some(&wall),
+                    live: live_kind,
+                    accent: accent_rgb,
+                    ssid: Some("Home_5G_Ultra"),
+                    battery: Some(88),
+                    quick_open: false,
+                    controls: true,
+                    max_width: 640.0,
+                    bt_device: Some(("Sony WH-1000XM5", Some(82))),
+                    desktop_height: None,
+                },
+            );
+            ui.add_space(16.0);
+            if island_tab {
+                let mut on = [true, true, true, true];
+                let mut style = 0usize;
+                ui::card(ui, Some("Notifications and glow"), |ui| {
+                    ui::toggle_row(
+                        ui,
+                        "Charging glow",
+                        Some("A rotating glow around the island while the PC charges"),
+                        &mut on[0],
+                    );
+                    ui::divider(ui);
+                    ui::row(
+                        ui,
+                        "Glow style",
+                        Some("Edge keeps it thin, Aurora blends the wallpaper's colors"),
+                        300.0,
+                        |ui| {
+                            ui::choose(
+                                ui,
+                                "glow",
+                                &mut style,
+                                &[(0, "Edge"), (1, "Aurora"), (2, "Tide"), (3, "Bloom")],
+                            );
+                        },
+                    );
+                    ui::divider(ui);
+                    ui::toggle_row(
+                        ui,
+                        "Wi-Fi toast",
+                        Some("Springs open with the network name when you connect or switch"),
+                        &mut on[1],
+                    );
+                    ui::divider(ui);
+                    ui::toggle_row(
+                        ui,
+                        "Bluetooth toast",
+                        Some("Device name, Connected and a battery ring"),
+                        &mut on[2],
+                    );
+                    ui::divider(ui);
+                    ui::toggle_row(
+                        ui,
+                        "Media waveform",
+                        Some("Live audio bars and playback controls when you click the island"),
+                        &mut on[3],
+                    );
+                });
+            } else {
+                ui::card(ui, Some("Wallpapers"), |ui| {
+                    let (columns, gap) = (3usize, 12.0);
+                    let width = ((ui.available_width() - gap * (columns as f32 - 1.0))
+                        / columns as f32)
+                        .floor();
+                    ui.add_space(8.0);
+                    egui::Grid::new("gallery")
+                        .spacing([gap, gap])
+                        .show(ui, |ui| {
+                            for (i, (id, tex, sw)) in thumbs.iter().enumerate() {
+                                let kind = Kind::from_picture(id);
+                                let title = match id.as_str() {
+                                    "sakura-serenity" => "Sakura Serenity (Live)",
+                                    "kyoto-torii" => "Kyoto Torii Mist (Live)",
+                                    "sakura-bloom" => "Sakura Bloom",
+                                    "fuji-blossom" => "Fuji Blossom Reflection",
+                                    "misty-forest" => "Misty Forest",
+                                    _ => "Tokyo Rain",
+                                };
+                                ui::wallpaper_card(
+                                    ui,
+                                    width,
+                                    Some(tex),
+                                    title,
+                                    if kind.is_some() { "LIVE" } else { "4K" },
+                                    kind.is_some(),
+                                    Color32::from_rgb(sw[0], sw[1], sw[2]),
+                                    i == 0,
+                                    accent,
+                                );
+                                if (i + 1) % columns == 0 {
+                                    ui.end_row();
+                                }
+                            }
+                        });
+                    ui.add_space(8.0);
+                });
+            }
+        });
     }
 }
 
@@ -430,49 +638,7 @@ impl eframe::App for App {
             Color32::from_rgba_unmultiplied(26, 20, 30, 173),
         );
 
-        let rect = Self::panel_rect();
-        if self.backdrop.is_none() {
-            // The screen behind the panel, cropped like `chrome::capture` does, then frosted.
-            let (x0, y0, w, h) = (
-                rect.left() as usize,
-                rect.top() as usize,
-                rect.width() as usize,
-                rect.height() as usize,
-            );
-            let mut crop = Image::new(w, h);
-            for y in 0..h {
-                let s = ((y0 + y) * W as usize + x0) * 4;
-                crop.rgba[y * w * 4..(y + 1) * w * 4]
-                    .copy_from_slice(&self.shot.rgba[s..s + w * 4]);
-            }
-            self.backdrop = Some(design::Backdrop::new(&ctx, Some(crop), 2, 8));
-        }
-        let panel = ui.painter().clone();
-        design::drop_shadow(&panel, rect, qs_view::RADIUS, 28, 10, 90);
-        // Same glass as quick.rs: frosted screen, tinted wash, 1 px border.
-        let clip = panel.with_clip_rect(rect);
-        self.backdrop
-            .as_ref()
-            .unwrap()
-            .paint(&clip, rect, self.look.surface, self.look.surface);
-        // Round the corners by masking with the wallpaper corners.
-        let r = f32::from(qs_view::RADIUS);
-        panel.rect_stroke(
-            rect.shrink(0.5),
-            CornerRadius::same(qs_view::RADIUS),
-            Stroke::new(1.0, Color32::from_white_alpha(31)),
-            StrokeKind::Inside,
-        );
-        let _ = r;
-
-        let events = ui
-            .scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
-                qs_view::paint(ui, &mut self.model, &self.look, rect, 1.0)
-            })
-            .inner;
-        for e in events {
-            self.log.push(format!("{e:?}"));
-        }
+        self.draw_qs_panel(ui);
         self.frame += 1;
         let last = 6 + 6 * self.clicks.len() as u32 + 30;
         if self.frame == last {

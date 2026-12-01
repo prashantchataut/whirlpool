@@ -100,6 +100,8 @@ pub struct Settings {
     reset_armed: Option<Instant>,
     banner_dismissed: bool,
     wall_thumbs: Vec<(&'static str, TextureHandle)>,
+    /// The pastel each wallpaper gives the shell, for the dot on its gallery card.
+    wall_swatches: Vec<(&'static str, [u8; 3])>,
     banner: crate::banner::Banner,
     net: Option<(
         whirlpool_core::netinfo::Wifi,
@@ -248,6 +250,7 @@ impl Settings {
             reset_armed: None,
             banner_dismissed: false,
             wall_thumbs: Vec::new(),
+            wall_swatches: Vec::new(),
             banner: crate::banner::Banner::new(),
             net: None,
             net_rx: None,
@@ -673,7 +676,7 @@ impl Settings {
 
     fn page_label<'a>(&self, t: &'a Texts, page: Page) -> &'a str {
         match page {
-            Page::Dock => "Dock & Bottom Bar",
+            Page::Dock => "Bottom Bar & Dock",
             Page::Personalize => "Wallpapers & Live Themes",
             Page::Windows => t.get("windows"),
             Page::MenuBar => "Dynamic Island",
@@ -681,7 +684,7 @@ impl Settings {
             Page::System => "Performance & System",
             Page::About => t.get("about"),
             Page::Quick => "Quick Settings & HUD",
-            Page::Network => "Network & Bluetooth",
+            Page::Network => "Wi-Fi & Bluetooth",
         }
     }
 
@@ -725,7 +728,7 @@ impl eframe::App for Settings {
         let palette = Palette::of(ui);
         let total = ui.max_rect().width();
         let compact = total < COMPACT_BELOW && !self.search_open;
-        let nav_width = if compact { 72.0 } else { 220.0 };
+        let nav_width = if compact { 72.0 } else { 228.0 };
         // The live preview is the banner at the top of the pages, not a side column.
         let preview = false;
         let _ = PREVIEW_FROM;
@@ -737,7 +740,7 @@ impl eframe::App for Settings {
                 egui::Frame::new()
                     .fill(palette.sidebar)
                     .stroke(egui::Stroke::new(1.0, palette.border))
-                    .inner_margin(egui::Margin::symmetric(if compact { 10 } else { 14 }, 18)),
+                    .inner_margin(egui::Margin::symmetric(if compact { 10 } else { 12 }, 18)),
             )
             .show(ui, |ui| self.sidebar(ui, &t, palette, compact));
 
@@ -853,37 +856,40 @@ impl Settings {
         ui.add_space(16.0);
     }
 
+    /// The wallpaper's pastel accent, which the sidebar, pills and switches take.
+    fn accent_color(&self) -> egui::Color32 {
+        let [r, g, b] = self
+            .config
+            .wallpaper_tint
+            .and_then(|tint| tint.vivid)
+            .map_or([0xe2, 0xc1, 0xcd], |vivid| {
+                whirlpool_core::tint::mix(vivid, [255, 255, 255], 0.58)
+            });
+        egui::Color32::from_rgb(r, g, b)
+    }
+
+    /// This window's working set, refreshed every few seconds, for the sidebar pill.
+    fn ram_label(&mut self, ctx: &egui::Context) -> Option<String> {
+        if self.memory.0.elapsed() > Duration::from_secs(3) || self.memory.1.is_none() {
+            self.memory = (Instant::now(), whirlpool_shell::power::working_set_bytes());
+        }
+        ctx.request_repaint_after(Duration::from_secs(3));
+        self.memory
+            .1
+            .map(|bytes| format!("{:.1} MB", bytes as f64 / 1_048_576.0))
+    }
+
     fn sidebar(&mut self, ui: &mut Ui, t: &Texts, palette: Palette, compact: bool) {
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 11.0;
-            let (rect, _) = ui.allocate_exact_size(vec2(36.0, 36.0), Sense::hover());
-            match &self.logo {
-                Some(texture) => {
-                    ui.painter().image(
-                        texture.id(),
-                        rect,
-                        egui::Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
-                        egui::Color32::WHITE,
-                    );
-                }
-                None => ui::logo(ui.painter(), rect),
-            }
-            if !compact {
-                ui.vertical(|ui| {
-                    ui.spacing_mut().item_spacing.y = 0.0;
-                    ui.label(
-                        RichText::new("Whirlpool")
-                            .font(ui::heading(17.0))
-                            .color(palette.text),
-                    );
-                    ui.label(
-                        RichText::new(format!("v{}", env!("CARGO_PKG_VERSION")))
-                            .size(11.5)
-                            .color(palette.muted),
-                    );
-                });
-            }
-        });
+        let accent = self.accent_color();
+        let ram = self.ram_label(&ui.ctx().clone());
+        ui::brand_header(
+            ui,
+            self.logo.as_ref(),
+            ram.as_deref(),
+            env!("CARGO_PKG_VERSION"),
+            accent,
+            compact,
+        );
         ui.add_space(18.0);
 
         // Search.
@@ -961,65 +967,22 @@ impl Settings {
             }
             for &page in pages {
                 let selected = self.page == page && self.search.trim().is_empty();
-                let (rect, response) =
-                    ui.allocate_exact_size(vec2(ui.available_width(), 38.0), Sense::click());
-                let round = egui::CornerRadius::same(10);
-                if selected {
-                    ui.painter()
-                        .rect_filled(rect, round, ui::ACCENT.gamma_multiply(0.20));
-                    ui.painter().rect_filled(
-                        egui::Rect::from_center_size(
-                            pos2(rect.left() + 2.5, rect.center().y),
-                            vec2(3.0, 18.0),
-                        ),
-                        egui::CornerRadius::same(2),
-                        palette.accent_ink,
-                    );
-                } else if response.hovered() {
-                    ui.painter()
-                        .rect_filled(rect, round, palette.border.gamma_multiply(0.55));
-                }
-                let ink = if selected {
-                    palette.accent_ink
-                } else {
-                    palette.text
-                };
-                let icon_center = if compact {
-                    rect.center()
-                } else {
-                    pos2(rect.left() + 26.0, rect.center().y)
-                };
-                icons::paint(
-                    ui.painter(),
-                    Rect::from_center_size(icon_center, vec2(20.0, 20.0)),
-                    page_icon(page),
-                    ink,
-                );
                 let label = self.page_label(t, page);
-                if !compact {
-                    ui.painter().text(
-                        pos2(rect.left() + 46.0, rect.center().y),
-                        egui::Align2::LEFT_CENTER,
-                        label,
-                        if selected {
-                            ui::heading(14.0)
-                        } else {
-                            egui::FontId::proportional(14.0)
-                        },
-                        ink,
-                    );
-                }
+                let rect_before = ui.cursor().min;
+                let response = ui::nav_item(ui, page_icon(page), label, selected, compact, accent);
                 if badge && page == Page::System {
+                    let right = response.rect.right();
                     ui.painter().circle_filled(
                         if compact {
-                            rect.right_top() + vec2(-10.0, 10.0)
+                            pos2(right - 10.0, response.rect.top() + 10.0)
                         } else {
-                            rect.right_center() - vec2(14.0, 0.0)
+                            pos2(right - 14.0, response.rect.center().y)
                         },
                         4.5,
                         DANGER,
                     );
                 }
+                let _ = rect_before;
                 let response = if compact {
                     response.on_hover_text(label)
                 } else {
@@ -1435,6 +1398,23 @@ impl Settings {
         if let Some(receive) = &self.wall_thumbs_rx
             && let Ok(images) = receive.try_recv()
         {
+            self.wall_swatches = images
+                .iter()
+                .filter_map(|(id, image)| {
+                    let bgra: Vec<u8> = image
+                        .pixels
+                        .iter()
+                        .flat_map(|c| [c.b(), c.g(), c.r(), 255])
+                        .collect();
+                    let profile = whirlpool_core::tint::profile_from_bgra(
+                        image.width(),
+                        image.height(),
+                        &bgra,
+                    )?;
+                    let vivid = profile.vivid.unwrap_or(profile.average);
+                    Some((*id, whirlpool_core::tint::mix(vivid, [255, 255, 255], 0.58)))
+                })
+                .collect();
             self.wall_thumbs = images
                 .into_iter()
                 .map(|(id, image)| {
@@ -1773,6 +1753,8 @@ impl Settings {
         let busy = self.wall_busy;
         let current = config.wallpaper.clone();
         let thumbs = &self.wall_thumbs;
+        let swatches = &self.wall_swatches;
+        let accent_for_cards = self.accent_color();
         let failed = self.wall_failed;
         ui::card(ui, Some(t.get("groupWallpapers")), |ui| {
             let hint = if failed {
@@ -1809,79 +1791,52 @@ impl Settings {
             let width = ((ui.available_width() - gap * (columns as f32 - 1.0)) / columns as f32)
                 .floor()
                 .max(80.0);
-            let height = (width * 0.625).round();
+            let accent = accent_for_cards;
             egui::Grid::new("wallpapers")
                 .spacing([gap, gap])
                 .show(ui, |ui| {
                     for (index, (id, texture)) in thumbs.iter().enumerate() {
                         let selected = current.as_deref() == Some(*id);
-                        ui.vertical(|ui| {
-                            let (rect, response) =
-                                ui.allocate_exact_size(vec2(width, height), Sense::click());
-                            let response = match photos::find(id) {
-                                Some(photo) if photo.pexels_id == 0 => response
-                                    .on_hover_text(format!("{} · made for Whirlpool", photo.title)),
-                                Some(photo) => response.on_hover_text(format!(
-                                    "{} · pexels.com/photo/{}",
-                                    photo.author, photo.pexels_id
-                                )),
-                                None => response,
-                            };
-                            ui.painter().image(
-                                texture.id(),
-                                rect,
-                                egui::Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
-                                egui::Color32::WHITE,
-                            );
-                            if let Some(photo) = photos::find(id) {
-                                let label = if photo.is_4k() { "4K UHD" } else { "QHD" };
-                                let galley = ui.painter().layout_no_wrap(
-                                    label.to_owned(),
-                                    egui::FontId::proportional(10.5),
-                                    egui::Color32::WHITE,
-                                );
-                                let pad = vec2(7.0, 3.0);
-                                let pill = egui::Rect::from_min_size(
-                                    rect.min + vec2(8.0, 8.0),
-                                    galley.size() + pad * 2.0,
-                                );
-                                ui.painter().rect_filled(
-                                    pill,
-                                    egui::CornerRadius::same(9),
-                                    egui::Color32::from_black_alpha(150),
-                                );
-                                ui.painter()
-                                    .galley(pill.min + pad, galley, egui::Color32::WHITE);
-                            }
-                            if selected || response.hovered() {
-                                ui.painter().rect_stroke(
-                                    rect,
-                                    egui::CornerRadius::same(4),
-                                    egui::Stroke::new(
-                                        if selected { 3.0 } else { 1.5 },
-                                        if selected { ui::ACCENT } else { ui::FOAM },
-                                    ),
-                                    egui::StrokeKind::Inside,
-                                );
-                            }
-                            let (name, author) = photos::find(id).map_or(
-                                ((*id).to_owned(), String::new()),
-                                |photo| {
-                                    (
-                                        photo.title.to_owned(),
-                                        format!(
-                                            "{} · {} × {}",
-                                            photo.author, photo.width, photo.height
-                                        ),
-                                    )
-                                },
-                            );
-                            ui.label(RichText::new(name).size(12.5));
-                            ui.label(RichText::new(author).size(11.0).weak());
-                            if response.clicked() && busy.is_none() {
-                                chosen = Some(*id);
-                            }
-                        });
+                        let photo = photos::find(id);
+                        let live = whirlpool_core::livewall::Kind::from_picture(id);
+                        let title = live.map_or_else(
+                            || photo.map_or((*id).to_owned(), |p| p.title.to_owned()),
+                            |kind| kind.title().to_owned(),
+                        );
+                        let badge = if live.is_some() {
+                            "LIVE"
+                        } else if photo.is_some_and(photos::Photo::is_4k) {
+                            "4K"
+                        } else {
+                            "QHD"
+                        };
+                        let [r, g, b] = swatches
+                            .iter()
+                            .find(|(known, _)| known == id)
+                            .map_or([0xe2, 0xc1, 0xcd], |(_, c)| *c);
+                        let response = ui::wallpaper_card(
+                            ui,
+                            width,
+                            Some(texture),
+                            &title,
+                            badge,
+                            live.is_some(),
+                            egui::Color32::from_rgb(r, g, b),
+                            selected,
+                            accent,
+                        );
+                        let response = match photo {
+                            Some(photo) if photo.pexels_id == 0 => response
+                                .on_hover_text(format!("{} · made for Whirlpool", photo.title)),
+                            Some(photo) => response.on_hover_text(format!(
+                                "{} · pexels.com/photo/{}",
+                                photo.author, photo.pexels_id
+                            )),
+                            None => response,
+                        };
+                        if response.clicked() && busy.is_none() {
+                            chosen = Some(*id);
+                        }
                         if (index + 1) % columns == 0 {
                             ui.end_row();
                         }
@@ -2793,7 +2748,13 @@ impl Settings {
                 .map(|n| n.ssid.clone())
         });
         let battery = system::battery().map(|b| b.percent);
-        self.banner.show(
+        let bt_device = self.net.as_ref().and_then(|(_, bt)| {
+            bt.devices
+                .iter()
+                .find(|d| d.connected)
+                .map(|d| (d.name.clone(), d.battery))
+        });
+        let trigger = self.banner.show(
             ui,
             &crate::banner::Scene {
                 wallpaper: texture.as_ref(),
@@ -2804,8 +2765,27 @@ impl Settings {
                 quick_open: quick,
                 controls,
                 max_width: 640.0,
+                bt_device: bt_device.as_ref().map(|(n, b)| (n.as_str(), *b)),
+                desktop_height: None,
             },
         );
+        // The miniature already played it; play the same state on the real desktop.
+        if let Some(trigger) = trigger {
+            use crate::banner::Trigger;
+            let args: &[&str] = match trigger {
+                Trigger::Charging(true) => &["--island", "charging"],
+                Trigger::Charging(false) => &[],
+                Trigger::Wifi => &["--island", "wifi"],
+                Trigger::Bluetooth => &["--island", "bluetooth"],
+                Trigger::Aurora(true) => &["--island", "aurora"],
+                Trigger::Aurora(false) => &["--island", "charging"],
+                Trigger::Expand => &["--island", "expand"],
+                Trigger::Volume => &["--hud", "volume", "48"],
+            };
+            if !args.is_empty() {
+                let _ = std::process::Command::new(dock_exe()).args(args).spawn();
+            }
+        }
         ui.add_space(16.0);
     }
 

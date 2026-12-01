@@ -807,8 +807,7 @@ fn sample(
             if let Some((_, battery)) = &info.bt_device {
                 ink(white, headphones(u - 22.0, v - h / 2.0) * 0.9);
                 // Battery dot beside the glyph.
-                let dot =
-                    (((u - 36.0).powi(2) + (v - h / 2.0 - 5.0).powi(2)).sqrt() - 2.2).min(0.0);
+                let dot = ((u - 36.0).powi(2) + (v - h / 2.0 - 5.0).powi(2)).sqrt() - 2.2;
                 let level = battery.unwrap_or(100);
                 let colour = if level <= 20 {
                     [1.0, 0.45, 0.4]
@@ -1187,5 +1186,20 @@ mod tests {
         assert_eq!(slots[1].text, "88%");
         island.glow = Glow::Aurora;
         assert_eq!(text_slots(&island)[0].text, "Charging · Aurora");
+    }
+
+    #[test]
+    fn a_connected_headset_leaves_the_idle_island_dark() {
+        let mut island = Island::new();
+        island.info.bt_device = Some(("Headphones".to_owned(), Some(82)));
+        let canvas = paint(&island, 1.0);
+        // Sample the middle of the pill, away from the glyph and the bars: it must stay near-black,
+        // not tinted by the battery dot's colour.
+        let (w, h, _) = island.shape();
+        let x = (canvas.width as f32 / 2.0 + w * 0.05) as usize;
+        let y = (MARGIN + h / 2.0) as usize;
+        let at = (y * canvas.width as usize + x) * 4;
+        let (b, g, r) = (canvas.bgra[at], canvas.bgra[at + 1], canvas.bgra[at + 2]);
+        assert!(g < 60 && r < 60 && b < 60, "centre was {r},{g},{b}");
     }
 }
