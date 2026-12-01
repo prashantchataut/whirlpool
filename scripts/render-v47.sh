@@ -14,7 +14,13 @@ if ! pgrep -x Xvfb >/dev/null; then
   sleep 2
 fi
 export DISPLAY=:99 LIBGL_ALWAYS_SOFTWARE=1
-shot() { timeout 120 "$BIN" --scene "$1" --out "$TMP/$1.png" >/dev/null 2>&1 || { echo "scene $1 failed"; exit 1; }; }
+shot() {
+  if ! timeout 120 "$BIN" --scene "$1" --out "$TMP/$1.png" > "$TMP/$1.log" 2>&1; then
+    echo "scene $1 failed; output:"
+    tail -12 "$TMP/$1.log"
+    exit 1
+  fi
+}
 for s in settings settings-island hud island-idle island-charging island-aurora island-wifi island-bt island-expanded desktop; do
   shot "$s"
 done
@@ -43,4 +49,4 @@ convert -background '#141118' \
   -gravity center -append -quality 92 "$OUT/v47-01-unified-notch-island-states.jpg"
 echo done
 
-# v4.7.0 render, Linux only; exercises the island Now Playing card among the scenes. (render diagnostics v3)
+# v4.7.0 render, Linux only; exercises the island Now Playing card among the scenes. (render diagnostics v4)

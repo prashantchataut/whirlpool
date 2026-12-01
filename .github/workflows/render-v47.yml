@@ -29,7 +29,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            xvfb imagemagick fonts-dejavu-core libgl1-mesa-dri libegl-mesa0 libx11-xcb1
+            xvfb imagemagick fonts-dejavu-core libgl1 libglx0 libglx-mesa0 libgl1-mesa-dri libegl1 libegl-mesa0 libx11-xcb1 libxcb1 libx11-6 libxkbcommon0 libfontconfig1
       - name: Render the v4.7 screens
         shell: bash
         run: |
@@ -38,7 +38,7 @@ jobs:
           code=$?
           if [ "$code" != "0" ]; then
             {
-              grep -nE "error(\[|:)|scene [a-z-]+ failed|cannot find|failed to|Killed|out of memory|linking with|undefined reference|no such file" /tmp/render.log | tail -8
+              { grep -nE "error(\[|:)|scene [a-z-]+ failed|panicked|cannot find|failed to|Killed|out of memory|linking with|undefined reference|no such file|output:" /tmp/render.log | tail -6; tail -4 /tmp/render.log | cut -c1-220; }
               echo "exit=$code"
             } | sed -e 's/%/%25/g' -e 's/\r//g' | while IFS= read -r line; do
               echo "::warning ::$line"
