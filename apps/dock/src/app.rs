@@ -103,7 +103,7 @@ use crate::{
     folder_menu,
     gfx::{Gfx, LabelBrush},
     group_view::{DragGhost, GroupItem, GroupView, Placement, Released},
-    hud, mascot, media,
+    hud, mascot,
     menu::{self, MenuItem},
     menubar::{self, MenuBar, MenuBarWidgets},
     multi_window_view::{self, MultiWindowView},
@@ -280,8 +280,6 @@ const HUD_COMMAND: u32 = WM_APP + 60;
 const BLUETOOTH_CHANGED: u32 = WM_APP + 61;
 /// `whirlpool --island ...` posts this to the running dock (preview an island state).
 const ISLAND_COMMAND: u32 = WM_APP + 64;
-/// The island's own media watch posts this when the session, track or state changes.
-const ISLAND_MEDIA: u32 = WM_APP + 65;
 /// Frames of the Dynamic Island's spring while it is away from rest (about 60 per second).
 const ISLAND_TIMER: usize = 66;
 const ISLAND_FRAME_MS: u32 = 16;
@@ -955,17 +953,6 @@ struct App {
     island_watch: whirlpool_core::dynisland::Watcher,
     island_pop: Option<pop::Pop>,
     island_last: Instant,
-    /// The island's media watch, kept for the app's life: it is what wakes the island when
-    /// music starts and folds it away when it stops.
-    island_media: Option<media::Watch>,
-    island_track: Option<media::Track>,
-    island_art: Option<std::sync::Arc<IconImage>>,
-    /// The last four meter samples, oldest first, spread over the four bars.
-    island_levels: [f32; 4],
-    /// Time since the last meter sample at rest (the resting pill samples at about 10 Hz).
-    island_meter_acc: f32,
-    /// When the accent tint and glow were last re-read from the config.
-    island_config_at: Instant,
     /// Whether the pointer has been over the expanded island, and since when it has been off it.
     island_inside: bool,
     island_outside_since: Option<Instant>,
@@ -3153,53 +3140,25 @@ impl App {
     fn island_tick(&mut self) -> Result<()> {
         let dt = self.island_last.elapsed().as_secs_f32();
         self.island_last = Instant::now();
-        // The tint lives in the config file: re-reading it at 60 fps while the pill is up
-        // would hit the disk constantly. Once a second is plenty for an accent colour.
-        if self.island_config_at.elapsed() >= std::time::Duration::from_secs(1) {
-            self.island_config_at = Instant::now();
-            self.island.info.accent = whirlpool_config::load(&whirlpool_config::default_path())
-                .ok()
-                .flatten()
-                .and_then(|config| config.wallpaper_tint)
-                .and_then(|tint| tint.vivid)
-                .map_or([0xe2, 0xc1, 0xcd], |vivid| {
-                    whirlpool_core::tint::mix(vivid, [255, 255, 255], 0.58)
-                });
-            self.island.glow = match self.config.charging_style {
-                whirlpool_config::ChargingStyle::Aurora => whirlpool_core::dynisland::Glow::Aurora,
-                _ => whirlpool_core::dynisland::Glow::Edge,
-            };
-        }
-        let expanded = self.island.mode() == whirlpool_core::dynisland::Mode::Expanded;
-        self.island_meter_acc += dt;
-        if expanded || (self.island.info.playing && self.island_meter_acc >= 0.1) {
-            self.island_meter_acc = 0.0;
-            let peaks = whirlpool_shell::meter::output_peaks().unwrap_or([0.0; 4]);
-            // Peak hold with a fast fall: the bars jump up at the beat and sink gently.
-            self.island_levels = std::array::from_fn(|index| {
-                (self.island_levels[index].max(peaks[index]) * 0.78 + peaks[index] * 0.22)
-                    .clamp(0.0, 1.0)
+        self.island.info.accent = whirlpool_config::load(&whirlpool_config::default_path())
+            .ok()
+            .flatten()
+            .and_then(|config| config.wallpaper_tint)
+            .and_then(|tint| tint.vivid)
+            .map_or([0xe2, 0xc1, 0xcd], |vivid| {
+                whirlpool_core::tint::mix(vivid, [255, 255, 255], 0.58)
             });
-            self.island.info.levels = self.island_levels;
-        }
-        if expanded {
-            if let Some(track) = &self.island_track {
-                let position = track.position_ms();
-                self.island.info.elapsed_secs = u32::try_from(position / 1000).unwrap_or(u32::MAX);
-                if track.duration_secs > 0 {
-                    let span = track.duration_secs as f32 * 1000.0;
-                    self.island.info.progress = (position as f32 / span).clamp(0.0, 1.0);
-                }
-            }
-        }
+        self.island.glow = match self.config.charging_style {
+            whirlpool_config::ChargingStyle::Aurora => whirlpool_core::dynisland::Glow::Aurora,
+            _ => whirlpool_core::dynisland::Glow::Edge,
+        };
         self.island_collapse_when_left();
         let busy = self.island.tick(dt);
         if let Some(pop) = &mut self.island_pop {
-            pop.draw(&self.gfx, &self.island, self.island_art.as_deref())?;
+            pop.draw(&self.gfx, &self.island)?;
         }
         if !busy || self.fullscreen {
             self.island_pop = None;
-            self.island_levels = [0.0; 4];
             // SAFETY: Our own timer.
             unsafe {
                 let _ = KillTimer(Some(self.input), ISLAND_TIMER);
@@ -3320,86 +3279,6 @@ impl App {
             _ => return,
         }
         self.island_wake();
-    }
-
-    /// New or updated track from the media session: refresh what the island shows. Returns
-    /// whether music is playing, so the caller can wake the resting pill.
-    fn island_media_changed(&mut self) -> bool {
-        let track = self.island_media.as_ref().and_then(media::Watch::snapshot);
-        let art = track.as_ref().and_then(|track| track.artwork.clone());
-        match &track {
-            Some(track) => {
-                let info = &mut self.island.info;
-                info.playing = track.playing;
-                info.title.clone_from(&track.title);
-                info.artist.clone_from(&track.artist);
-                info.duration_secs = track.duration_secs;
-                info.elapsed_secs = u32::try_from(track.position_ms() / 1000).unwrap_or(u32::MAX);
-                info.progress = if track.duration_secs > 0 {
-                    let span = track.duration_secs as f32 * 1000.0;
-                    (track.position_ms() as f32 / span).clamp(0.0, 1.0)
-                } else {
-                    0.0
-                };
-                info.has_art = art.is_some();
-            }
-            None => {
-                let info = &mut self.island.info;
-                info.playing = false;
-                info.title.clear();
-                info.artist.clear();
-                info.progress = 0.0;
-                info.elapsed_secs = 0;
-                info.duration_secs = 0;
-                info.has_art = false;
-            }
-        }
-        self.island_track = track;
-        self.island_art = art;
-        let playing = self.island.info.playing;
-        self.island.set_music(playing);
-        playing
-    }
-
-    /// A click on the island overlay (logical pixels, window-relative): fold the card away on a
-    /// button press or a click anywhere else, expand otherwise. Buttons take priority inside the
-    /// expanded card.
-    fn island_click(&mut self, x: f32, y: f32) -> Result<()> {
-        use whirlpool_core::dynisland::{self, Mode};
-        let (w, h, _) = self.island.shape();
-        let left = 360.0 / 2.0 + dynisland::MARGIN - w / 2.0;
-        let (u, v) = (x - left, y - dynisland::MARGIN);
-        if u < 0.0 || v < 0.0 || u >= w || v >= h {
-            return Ok(());
-        }
-        if self.island.mode() == Mode::Expanded {
-            let mid = w / 2.0;
-            let on_button_row = (v - 118.0).abs() <= 17.0;
-            let control = if on_button_row {
-                if (u - (mid - 52.0)).abs() <= 15.0 {
-                    Some(media::Control::Previous)
-                } else if (u - mid).abs() <= 17.0 {
-                    Some(media::Control::PlayPause)
-                } else if (u - (mid + 52.0)).abs() <= 15.0 {
-                    Some(media::Control::Next)
-                } else {
-                    None
-                }
-            } else {
-                None
-            };
-            if let Some(control) = control {
-                if let (Some(watch), Some(track)) = (&self.island_media, &self.island_track) {
-                    watch.send(track, control);
-                }
-                return Ok(());
-            }
-            self.island.set_expanded(false);
-        } else {
-            self.island.toggle_expanded();
-        }
-        self.island_wake();
-        Ok(())
     }
 
     /// A drag on the HUD slider: apply the level, then show it (which also keeps the pill up).
@@ -5559,9 +5438,6 @@ impl App {
                 self.fullscreen = previous;
                 return Err(error);
             }
-            if !fullscreen && self.island.info.playing {
-                self.island_wake();
-            }
         }
         if !fullscreen && (!bar_fullscreen || self.menubar.is_none()) {
             // SAFETY: This UI thread owns the timer.
@@ -6428,17 +6304,6 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) ->
             app.island_command(w.0);
             Ok(())
         }),
-        ISLAND_MEDIA => with_app("reproducción", |app| {
-            if app.island_media_changed() {
-                app.island_wake();
-            }
-            Ok(())
-        }),
-        hud::ISLAND_CLICK_MESSAGE => with_app("islanda", |app| {
-            let x = f32::from_bits(w.0 as u32);
-            let y = f32::from_bits(l.0 as u32);
-            app.island_click(x, y)
-        }),
         BLUETOOTH_CHANGED => with_app("Bluetooth", App::bluetooth_changed),
         NETWORK_CHANGED => with_app("red", App::network_changed),
         hud::DRAG_MESSAGE => with_app("HUD", |app| {
@@ -6804,12 +6669,6 @@ pub fn run() -> Result<()> {
             island_watch: whirlpool_core::dynisland::Watcher::default(),
             island_pop: None,
             island_last: Instant::now(),
-            island_media: None,
-            island_track: None,
-            island_art: None,
-            island_levels: [0.0; 4],
-            island_meter_acc: 0.0,
-            island_config_at: Instant::now() - std::time::Duration::from_secs(2),
             island_inside: false,
             island_outside_since: None,
             desktop_clock: None,
@@ -6829,13 +6688,6 @@ pub fn run() -> Result<()> {
             amount: Spring::at(0.0, HOVER_OMEGA),
             last_frame: Instant::now(),
         };
-        // The island's media watch lives for the app's life: it is what wakes the island when
-        // music starts and folds it away when it stops. The thread waits on Windows media
-        // events; an island at rest costs nothing beyond the subscription.
-        app.island_media = media::Watch::start(input, ISLAND_MEDIA);
-        if app.island_media_changed() {
-            app.island_wake();
-        }
         let _ = TASKBAR_CREATED.set(RegisterWindowMessageW(w!("TaskbarCreated")));
         let _ = CONFIG_CHANGED.set(RegisterWindowMessageW(
             whirlpool_shell::dock_link::CONFIG_CHANGED,
