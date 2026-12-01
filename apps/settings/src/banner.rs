@@ -12,6 +12,7 @@ use eframe::egui::{
 };
 use whirlpool_core::{
     dynisland::{self, Align, Glow, Island, Notice},
+    hudpill,
     livewall::{self, Kind as Live, Shape as Particle},
 };
 
@@ -25,6 +26,23 @@ pub struct Banner {
     texture: Option<TextureHandle>,
     step: usize,
     charging: bool,
+    /// Live particles (petals, mist, embers) on or off in the miniature.
+    pub particles: bool,
+    /// When the volume pill preview ends, in egui time.
+    hud_until: f64,
+    hud_texture: Option<(TextureHandle, [u8; 3])>,
+}
+
+/// What a preview chip asked for. The miniature already animated it; the Settings window repeats
+/// it on the real desktop through the running dock (`whirlpool --island ...`, `--hud ...`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Trigger {
+    Charging(bool),
+    Wifi,
+    Bluetooth,
+    Volume,
+    Aurora(bool),
+    Expand,
 }
 
 impl Default for Banner {
@@ -47,6 +65,10 @@ pub struct Scene<'a> {
     pub controls: bool,
     /// Widest the banner may be, in points (640 gives the 1:1 miniature).
     pub max_width: f32,
+    /// A connected Bluetooth device (name, battery), for the resting island and the status pill.
+    pub bt_device: Option<(&'a str, Option<u8>)>,
+    /// `Some(height)` draws a real-size desktop (island 168x34, bar 52) instead of a miniature.
+    pub desktop_height: Option<f32>,
 }
 
 impl Banner {
@@ -57,6 +79,9 @@ impl Banner {
             texture: None,
             step: 0,
             charging: false,
+            particles: true,
+            hud_until: 0.0,
+            hud_texture: None,
         }
     }
 
@@ -85,14 +110,16 @@ impl Banner {
         self.island.notify(notice);
     }
 
-    pub fn show(&mut self, ui: &mut Ui, scene: &Scene<'_>) {
+    pub fn show(&mut self, ui: &mut Ui, scene: &Scene<'_>) -> Option<Trigger> {
+        let mut trigger = None;
         let width = ui.available_width().min(scene.max_width);
-        let height = width * 9.0 / 16.0;
+        let height = scene.desktop_height.unwrap_or(width * 9.0 / 16.0);
         let (rect, _) = ui.allocate_exact_size(vec2(width, height), egui::Sense::hover());
         let painter = ui.painter_at(rect);
-        let k = width / 640.0;
+        let desktop = scene.desktop_height.is_some();
+        let k = if desktop { 1.0 } else { width / 640.0 };
         let ppp = ui.ctx().pixels_per_point();
-        let round = CornerRadius::same(16);
+        let round = CornerRadius::same(if desktop { 0 } else { 18 });
 
         // Wallpaper.
         match scene.wallpaper {
@@ -110,12 +137,13 @@ impl Banner {
         }
         let inner = ui.painter_at(rect.shrink(0.5));
         let time = ui.input(|i| i.time) as f32;
-        if let Some(kind) = scene.live {
+        if let Some(kind) = scene.live.filter(|_| self.particles) {
             draw_live(&inner, rect, kind, time);
         }
 
         // Island.
         self.island.info.accent = scene.accent;
+        self.island.info.bt_device = scene.bt_device.map(|(n, b)| (n.to_owned(), b));
         if let Some(b) = scene.battery {
             self.island.info.battery = b;
         }
@@ -186,7 +214,12 @@ impl Banner {
             );
         }
 
-        bottom_bar(&inner, rect, k, scene);
+        // The volume pill preview, as the dock draws it (the same `hudpill` painter).
+        let now = ui.input(|i| i.time);
+        if now < self.hud_until {
+            self.paint_hud(ui, &inner, rect, k, scene.accent, desktop);
+        }
+        bottom_bar(&inner, rect, k, scene, desktop);
         if scene.quick_open {
             quick_card(&inner, rect, k, scene.accent);
         }
@@ -198,44 +231,196 @@ impl Banner {
         );
 
         if scene.controls {
-            ui.add_space(10.0);
+            ui.add_space(12.0);
+            ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
             ui.horizontal_wrapped(|ui| {
-                let label = if self.charging {
-                    "Stop Charging Preview"
+                let accent = tint(scene.accent, 1.0);
+                let charging = self.charging;
+                let label = if charging {
+                    "Stop Charging Glow"
                 } else {
                     "Preview Charging Glow"
                 };
-                if ui::push(ui, label, Some(ui::ACCENT)).clicked() {
-                    self.set_charging(!self.charging);
+                if chip(ui, Some(Icon::Bolt), label, charging, accent).clicked() {
+                    self.set_charging(!charging);
+                    trigger = Some(Trigger::Charging(!charging));
                 }
-                let glow = match self.island.glow {
-                    Glow::Edge => "Glow: Edge",
-                    Glow::Aurora => "Glow: Aurora",
-                };
-                if ui::push(ui, glow, None).clicked() {
-                    self.island.glow = match self.island.glow {
-                        Glow::Edge => Glow::Aurora,
-                        Glow::Aurora => Glow::Edge,
+                if chip(ui, Some(Icon::Wifi), "Test Wi-Fi Toast", false, accent).clicked() {
+                    let ssid = scene.ssid.unwrap_or("Your Wi-Fi network").to_owned();
+                    self.island.notify(Notice::Wifi { ssid });
+                    trigger = Some(Trigger::Wifi);
+                }
+                if chip(
+                    ui,
+                    Some(Icon::Bluetooth),
+                    "Test Bluetooth Toast",
+                    false,
+                    accent,
+                )
+                .clicked()
+                {
+                    let name = scene.bt_device.map_or("Your headphones", |(n, _)| n);
+                    self.island.notify(Notice::Bluetooth {
+                        name: name.to_owned(),
+                        connected: true,
+                        battery: scene.bt_device.and_then(|(_, b)| b).or(Some(82)),
+                    });
+                    trigger = Some(Trigger::Bluetooth);
+                }
+                if chip(
+                    ui,
+                    Some(Icon::Speaker),
+                    "Preview Volume Pill HUD",
+                    false,
+                    accent,
+                )
+                .clicked()
+                {
+                    self.hud_until = ui.input(|i| i.time) + 2.4;
+                    trigger = Some(Trigger::Volume);
+                }
+                if scene.live.is_some() {
+                    let on = self.particles;
+                    let label = if on {
+                        "Live Particles: On"
+                    } else {
+                        "Live Particles: Off"
                     };
+                    if chip(ui, Some(Icon::Sparkle), label, on, accent).clicked() {
+                        self.particles = !on;
+                    }
                 }
-                if ui::push(ui, "Test Island Notification", None).clicked() {
-                    self.test_notice(scene.ssid);
+                let aurora = self.island.glow == Glow::Aurora;
+                let glow = if aurora { "Glow: Aurora" } else { "Glow: Edge" };
+                if chip(ui, None, glow, false, accent).clicked() {
+                    self.island.glow = if aurora { Glow::Edge } else { Glow::Aurora };
+                    trigger = Some(Trigger::Aurora(!aurora));
                 }
-                let expand = if self.island.mode() == dynisland::Mode::Expanded {
-                    "Collapse"
+                let expanded = self.island.mode() == dynisland::Mode::Expanded;
+                let expand = if expanded {
+                    "Collapse Island"
                 } else {
-                    "Expand"
+                    "Expand Island"
                 };
-                if ui::push(ui, expand, None).clicked() {
+                if chip(ui, None, expand, expanded, accent).clicked() {
                     self.island.toggle_expanded();
+                    trigger = Some(Trigger::Expand);
                 }
             });
         }
-        if moving || scene.live.is_some() || self.charging {
+        if moving || scene.live.is_some() || self.charging || now < self.hud_until {
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_millis(16));
         }
+        trigger
     }
+
+    /// The fat volume pill (316x60, 44px track, frosted thumb) drawn by the dock's own painter.
+    fn paint_hud(
+        &mut self,
+        ui: &Ui,
+        painter: &Painter,
+        rect: Rect,
+        k: f32,
+        accent: [u8; 3],
+        desktop: bool,
+    ) {
+        let ppp = ui.ctx().pixels_per_point();
+        let stale = self.hud_texture.as_ref().is_none_or(|(_, a)| *a != accent);
+        if stale {
+            let pill = hudpill::Pill {
+                fraction: 0.48,
+                glyph: hudpill::Glyph::Speaker {
+                    steps: 2,
+                    muted: false,
+                },
+                accent,
+            };
+            let (w, h, bgra) = hudpill::paint(&pill, ppp.max(1.0) * 2.0);
+            let rgba: Vec<u8> = bgra
+                .chunks_exact(4)
+                .flat_map(|p| [p[2], p[1], p[0], p[3]])
+                .collect();
+            let image = ColorImage::from_rgba_premultiplied([w as usize, h as usize], &rgba);
+            let texture = ui
+                .ctx()
+                .load_texture("hud-banner", image, TextureOptions::LINEAR);
+            self.hud_texture = Some((texture, accent));
+        }
+        if let Some((texture, _)) = &self.hud_texture {
+            // The texture is at 2x the device scale; draw it at its logical size times `k`.
+            let size = texture.size_vec2() / (ppp.max(1.0) * 2.0) * k;
+            let bar = if desktop { 52.0 } else { 30.0 * k };
+            let center = pos2(
+                rect.center().x,
+                rect.bottom() - bar - 14.0 * k - size.y / 2.0,
+            );
+            painter.image(
+                texture.id(),
+                Rect::from_center_size(center, size),
+                Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+                Color32::WHITE,
+            );
+        }
+    }
+}
+
+/// A pill chip with an optional vector icon. Active chips take the wallpaper's pastel accent.
+fn chip(
+    ui: &mut Ui,
+    icon: Option<Icon>,
+    label: &str,
+    active: bool,
+    accent: Color32,
+) -> egui::Response {
+    let palette = ui::Palette::of(ui);
+    let font = FontId::proportional(12.5);
+    let ink = if active { ui::INK } else { palette.text };
+    let galley = ui.painter().layout_no_wrap(label.to_owned(), font, ink);
+    let lead = if icon.is_some() { 22.0 } else { 0.0 };
+    let size = vec2(galley.size().x + 28.0 + lead, 32.0);
+    let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
+    let hovered = response.hovered();
+    let fill = if active {
+        accent
+    } else if hovered {
+        Color32::from_white_alpha(28)
+    } else {
+        Color32::from_white_alpha(14)
+    };
+    ui.painter().rect_filled(rect, CornerRadius::same(16), fill);
+    if !active {
+        ui.painter().rect_stroke(
+            rect,
+            CornerRadius::same(16),
+            Stroke::new(1.0, Color32::from_white_alpha(20)),
+            StrokeKind::Inside,
+        );
+    }
+    let mut x = rect.left() + 14.0;
+    if let Some(icon) = icon {
+        icons::paint(
+            ui.painter(),
+            Rect::from_center_size(pos2(x + 7.0, rect.center().y), vec2(14.0, 14.0)),
+            icon,
+            if active { ui::INK } else { accent },
+        );
+        x += 22.0;
+    }
+    ui.painter().galley(
+        pos2(x, rect.center().y - galley.size().y / 2.0),
+        galley,
+        ink,
+    );
+    if response.has_focus() {
+        ui.painter().rect_stroke(
+            rect.expand(2.0),
+            CornerRadius::same(18),
+            Stroke::new(1.5, accent),
+            StrokeKind::Outside,
+        );
+    }
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 fn tint(c: [u8; 3], alpha: f32) -> Color32 {
@@ -285,8 +470,11 @@ fn draw_live(painter: &Painter, rect: Rect, kind: Live, t: f32) {
     }
 }
 
-fn bottom_bar(painter: &Painter, rect: Rect, k: f32, scene: &Scene<'_>) {
-    let bar = Rect::from_min_max(pos2(rect.left(), rect.bottom() - 30.0 * k), rect.max);
+fn bottom_bar(painter: &Painter, rect: Rect, k: f32, scene: &Scene<'_>, desktop: bool) {
+    // A miniature scales everything with `k`; a real desktop is a 52 px bar with 38 px icons.
+    let bar_h = if desktop { 52.0 } else { 30.0 * k };
+    let kb = bar_h / 30.0;
+    let bar = Rect::from_min_max(pos2(rect.left(), rect.bottom() - bar_h), rect.max);
     painter.rect_filled(
         bar,
         CornerRadius::ZERO,
@@ -304,23 +492,28 @@ fn bottom_bar(painter: &Painter, rect: Rect, k: f32, scene: &Scene<'_>) {
         [0xa8, 0xd8, 0xb8],
         [0xc8, 0xa8, 0xe8],
     ];
-    let side = 18.0 * k;
-    let gap = 8.0 * k;
+    let side = if desktop { 38.0 } else { 18.0 * k };
+    let gap = if desktop { 14.0 } else { 8.0 * k };
+    let top_pad = ((bar_h - side) / 2.0 - 0.08 * bar_h).max(2.0);
     let total = tints.len() as f32 * side + (tints.len() as f32 - 1.0) * gap;
     for (i, c) in tints.iter().enumerate() {
         let x = bar.center().x - total / 2.0 + i as f32 * (side + gap);
-        let icon = Rect::from_min_size(pos2(x, bar.top() + 3.5 * k), vec2(side, side));
-        painter.rect_filled(icon, CornerRadius::same((5.0 * k) as u8), tint(*c, 0.92));
+        let icon = Rect::from_min_size(pos2(x, bar.top() + top_pad), vec2(side, side));
+        painter.rect_filled(
+            icon,
+            CornerRadius::same((side * 0.28) as u8),
+            tint(*c, 0.92),
+        );
         if i < 3 {
             let (w, a) = if i == 0 {
-                (7.0 * k, 0.95)
+                (7.0 * kb, 0.95)
             } else {
-                (2.2 * k, 0.6)
+                (2.2 * kb, 0.6)
             };
             painter.rect_filled(
                 Rect::from_center_size(
-                    pos2(icon.center().x, bar.bottom() - 2.0 * k),
-                    vec2(w, 1.6 * k),
+                    pos2(icon.center().x, bar.bottom() - 2.0 * kb),
+                    vec2(w, 1.6 * kb),
                 ),
                 CornerRadius::same(2),
                 tint(scene.accent, a),
@@ -328,14 +521,14 @@ fn bottom_bar(painter: &Painter, rect: Rect, k: f32, scene: &Scene<'_>) {
         }
     }
     // The right status pill: Wi-Fi, Bluetooth, volume, battery, clock and date.
-    let pill_w = 112.0 * k;
+    let pill_w = 112.0 * kb;
     let pill = Rect::from_min_size(
-        pos2(bar.right() - pill_w - 8.0 * k, bar.top() + 4.0 * k),
-        vec2(pill_w, 22.0 * k),
+        pos2(bar.right() - pill_w - 8.0 * kb, bar.top() + 4.0 * kb),
+        vec2(pill_w, 22.0 * kb),
     );
     painter.rect_filled(
         pill,
-        CornerRadius::same((7.0 * k) as u8),
+        CornerRadius::same((7.0 * kb) as u8),
         Color32::from_white_alpha(20),
     );
     let white = Color32::from_rgb(0xf4, 0xf0, 0xf5);
@@ -346,43 +539,50 @@ fn bottom_bar(painter: &Painter, rect: Rect, k: f32, scene: &Scene<'_>) {
         icons::paint(
             painter,
             Rect::from_center_size(
-                pill.left_center() + vec2((10.0 + i as f32 * 13.0) * k, 0.0),
-                vec2(10.0 * k, 10.0 * k),
+                pill.left_center() + vec2((10.0 + i as f32 * 13.0) * kb, 0.0),
+                vec2(10.0 * kb, 10.0 * kb),
             ),
             icon,
             white,
+        );
+    }
+    if scene.bt_device.is_some() {
+        painter.circle_filled(
+            pill.left_center() + vec2(18.5 * kb, -3.2 * kb),
+            1.7 * kb,
+            Color32::from_rgb(0x8c, 0xe6, 0x9c),
         );
     }
     if let Some(b) = scene.battery {
         icons::paint(
             painter,
             Rect::from_center_size(
-                pill.left_center() + vec2(50.0 * k, 0.0),
-                vec2(9.0 * k, 9.0 * k),
+                pill.left_center() + vec2(50.0 * kb, 0.0),
+                vec2(9.0 * kb, 9.0 * kb),
             ),
             Icon::Bolt,
             tint(scene.accent, 1.0),
         );
         painter.text(
-            pill.left_center() + vec2(56.0 * k, 0.0),
+            pill.left_center() + vec2(56.0 * kb, 0.0),
             Align2::LEFT_CENTER,
             format!("{b}%"),
-            FontId::proportional(7.5 * k),
+            FontId::proportional(7.5 * kb),
             white,
         );
     }
     painter.text(
-        pos2(pill.right() - 6.0 * k, pill.center().y - 3.4 * k),
+        pos2(pill.right() - 6.0 * kb, pill.center().y - 3.4 * kb),
         Align2::RIGHT_CENTER,
         "21:52",
-        ui::heading(7.5 * k),
+        ui::heading(7.5 * kb),
         white,
     );
     painter.text(
-        pos2(pill.right() - 6.0 * k, pill.center().y + 4.4 * k),
+        pos2(pill.right() - 6.0 * kb, pill.center().y + 4.4 * kb),
         Align2::RIGHT_CENTER,
         "Nov 30",
-        FontId::proportional(6.0 * k),
+        FontId::proportional(6.0 * kb),
         Color32::from_white_alpha(140),
     );
 }

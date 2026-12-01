@@ -6,6 +6,8 @@ use eframe::egui::{
     Response, RichText, Sense, Stroke, StrokeKind, TextureHandle, Ui, Vec2, pos2, vec2,
 };
 
+use crate::icons::{self, Icon};
+
 /// Sakura blush: the single accent, the pastel the quick settings panel takes from the wallpaper.
 pub const ACCENT: Color32 = Color32::from_rgb(0xe2, 0xc1, 0xcd);
 /// The pale highlight used for marks and the active nav label.
@@ -224,12 +226,12 @@ pub fn row(
 ) {
     let palette = Palette::of(ui);
     ui.horizontal(|ui| {
-        ui.set_min_height(52.0);
+        ui.set_min_height(54.0);
         // The control never takes more than 55% of the row; on a narrow window
         // the text keeps the rest instead of being squeezed to nothing.
         let control_width = control_width.min(ui.available_width() * 0.55);
         let text_width = (ui.available_width() - control_width - 24.0).max(120.0);
-        ui.allocate_ui_with_layout(vec2(text_width, 52.0), Layout::top_down(Align::Min), |ui| {
+        ui.allocate_ui_with_layout(vec2(text_width, 54.0), Layout::top_down(Align::Min), |ui| {
             ui.set_width(text_width);
             ui.add_space(9.0);
             ui.label(RichText::new(label).size(14.0).color(palette.text));
@@ -248,6 +250,10 @@ pub fn row(
 /// The pill switch every on/off setting uses.
 /// A drop-down for options that do not fit in a row of buttons.
 pub fn choose<T: Copy + PartialEq>(ui: &mut Ui, id: &str, current: &mut T, options: &[(T, &str)]) {
+    // A short list is a segmented pill bar; a long one, or one that does not fit, is a drop-down.
+    if options.len() <= 4 && segmented(ui, current, options) {
+        return;
+    }
     let label = options
         .iter()
         .find(|(value, _)| *value == *current)
@@ -262,9 +268,66 @@ pub fn choose<T: Copy + PartialEq>(ui: &mut Ui, id: &str, current: &mut T, optio
         });
 }
 
+/// A segmented pill bar: a dark rounded track with the chosen option as an accent pill. Returns
+/// `false` without drawing when the labels would not fit in the room left.
+pub fn segmented<T: Copy + PartialEq>(ui: &mut Ui, current: &mut T, options: &[(T, &str)]) -> bool {
+    let palette = Palette::of(ui);
+    let font = FontId::proportional(12.5);
+    let galleys: Vec<_> = options
+        .iter()
+        .map(|(_, text)| {
+            ui.painter()
+                .layout_no_wrap((*text).to_owned(), font.clone(), palette.text)
+        })
+        .collect();
+    let widths: Vec<f32> = galleys.iter().map(|g| g.size().x + 24.0).collect();
+    let total = widths.iter().sum::<f32>() + 8.0;
+    if total > ui.available_width() {
+        return false;
+    }
+    let (rect, _) = ui.allocate_exact_size(vec2(total, 32.0), Sense::hover());
+    ui.painter()
+        .rect_filled(rect, CornerRadius::same(16), Color32::from_white_alpha(14));
+    ui.painter().rect_stroke(
+        rect,
+        CornerRadius::same(16),
+        Stroke::new(1.0, palette.border),
+        StrokeKind::Inside,
+    );
+    let mut x = rect.left() + 4.0;
+    for (((value, text), _), width) in options.iter().zip(galleys).zip(widths) {
+        let seg = Rect::from_min_size(pos2(x, rect.top() + 4.0), vec2(width, 24.0));
+        let response = ui
+            .interact(seg, ui.id().with(("segment", *text)), Sense::click())
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        let selected = *value == *current;
+        if selected {
+            ui.painter()
+                .rect_filled(seg, CornerRadius::same(12), ACCENT);
+        } else if response.hovered() {
+            ui.painter()
+                .rect_filled(seg, CornerRadius::same(12), Color32::from_white_alpha(16));
+        }
+        let ink = if selected { INK } else { palette.text };
+        let galley = ui
+            .painter()
+            .layout_no_wrap((*text).to_owned(), font.clone(), ink);
+        ui.painter().galley(
+            pos2(seg.left() + 12.0, seg.center().y - galley.size().y / 2.0),
+            galley,
+            ink,
+        );
+        if response.clicked() {
+            *current = *value;
+        }
+        x += width;
+    }
+    true
+}
+
 pub fn switch(ui: &mut Ui, on: &mut bool) -> Response {
     let palette = Palette::of(ui);
-    let (rect, mut response) = ui.allocate_exact_size(vec2(42.0, 24.0), Sense::click());
+    let (rect, mut response) = ui.allocate_exact_size(vec2(44.0, 24.0), Sense::click());
     if response.clicked() {
         *on = !*on;
         response.mark_changed();
@@ -967,4 +1030,243 @@ pub fn island_live_preview(
     );
     ui.ctx()
         .request_repaint_after(std::time::Duration::from_millis(16));
+}
+
+/// The first two parts of a version, for the sidebar badge: `4.5.0` shows as `v4.5`.
+pub fn short_version(full: &str) -> String {
+    let mut parts = full.split('.');
+    format!(
+        "v{}.{}",
+        parts.next().unwrap_or("4"),
+        parts.next().unwrap_or("5")
+    )
+}
+
+/// A small pill with centered text: the version badge and the memory readout.
+pub fn pill_badge(ui: &mut Ui, text: &str, fill: Color32, ink: Color32) {
+    let galley = ui
+        .painter()
+        .layout_no_wrap(text.to_owned(), heading(10.5), ink);
+    let (rect, _) = ui.allocate_exact_size(vec2(galley.size().x + 14.0, 18.0), Sense::hover());
+    ui.painter().rect_filled(rect, CornerRadius::same(9), fill);
+    ui.painter().galley(
+        pos2(rect.left() + 7.0, rect.center().y - galley.size().y / 2.0),
+        galley,
+        ink,
+    );
+}
+
+/// The top of the sidebar: logo, `Whirlpool`, the version pill in the wallpaper accent and the
+/// live memory pill. `ram` is the window's working set, already formatted (`7.4 MB`).
+pub fn brand_header(
+    ui: &mut Ui,
+    logo: Option<&TextureHandle>,
+    ram: Option<&str>,
+    version: &str,
+    accent: Color32,
+    compact: bool,
+) {
+    let palette = Palette::of(ui);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 10.0;
+        let (rect, _) = ui.allocate_exact_size(vec2(36.0, 36.0), Sense::hover());
+        match logo {
+            Some(texture) => {
+                ui.painter().image(
+                    texture.id(),
+                    rect,
+                    Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+                    Color32::WHITE,
+                );
+            }
+            None => self::logo(ui.painter(), rect),
+        }
+        if !compact {
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 3.0;
+                ui.label(
+                    RichText::new("Whirlpool")
+                        .font(heading(17.0))
+                        .color(palette.text),
+                );
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 5.0;
+                    pill_badge(ui, &short_version(version), accent, INK);
+                    if let Some(ram) = ram {
+                        pill_badge(ui, ram, Color32::from_white_alpha(18), palette.muted);
+                    }
+                });
+            });
+        }
+    });
+}
+
+/// One sidebar entry: 40 px tall, 12 px corners, a vector icon and a label that shrinks to fit
+/// instead of spilling out of the pill.
+pub fn nav_item(
+    ui: &mut Ui,
+    icon: Icon,
+    label: &str,
+    selected: bool,
+    compact: bool,
+    accent: Color32,
+) -> Response {
+    let palette = Palette::of(ui);
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 40.0), Sense::click());
+    let round = CornerRadius::same(12);
+    if selected {
+        ui.painter()
+            .rect_filled(rect, round, accent.gamma_multiply(0.20));
+        ui.painter().rect_filled(
+            Rect::from_center_size(pos2(rect.left() + 3.0, rect.center().y), vec2(3.0, 18.0)),
+            CornerRadius::same(2),
+            accent,
+        );
+    } else if response.hovered() {
+        ui.painter()
+            .rect_filled(rect, round, Color32::from_white_alpha(14));
+    }
+    let ink = if selected { accent } else { palette.text };
+    let icon_center = if compact {
+        rect.center()
+    } else {
+        pos2(rect.left() + 24.0, rect.center().y)
+    };
+    icons::paint(
+        ui.painter(),
+        Rect::from_center_size(icon_center, vec2(20.0, 20.0)),
+        icon,
+        ink,
+    );
+    if !compact {
+        let room = rect.width() - 42.0 - 6.0;
+        let mut size = 13.5;
+        let font = |size: f32| {
+            if selected {
+                heading(size)
+            } else {
+                FontId::proportional(size)
+            }
+        };
+        let mut galley = ui
+            .painter()
+            .layout_no_wrap(label.to_owned(), font(size), ink);
+        if galley.size().x > room {
+            size = (size * room / galley.size().x).max(10.5);
+            galley = ui
+                .painter()
+                .layout_no_wrap(label.to_owned(), font(size), ink);
+        }
+        ui.painter().galley(
+            pos2(rect.left() + 42.0, rect.center().y - galley.size().y / 2.0),
+            galley,
+            ink,
+        );
+    }
+    response
+}
+
+/// A wallpaper in the gallery: 16:10, 14 px corners, its real thumbnail, a `LIVE` or `4K` badge,
+/// the pastel it gives the shell as a dot, and an accent ring when it is the one in use.
+#[allow(clippy::too_many_arguments)]
+pub fn wallpaper_card(
+    ui: &mut Ui,
+    width: f32,
+    texture: Option<&TextureHandle>,
+    title: &str,
+    badge: &str,
+    live: bool,
+    swatch: Color32,
+    active: bool,
+    accent: Color32,
+) -> Response {
+    let (rect, response) =
+        ui.allocate_exact_size(vec2(width, (width * 0.625).round()), Sense::click());
+    let round = CornerRadius::same(14);
+    match texture {
+        Some(texture) => {
+            ui.painter().add(
+                egui::epaint::RectShape::filled(rect, round, Color32::WHITE).with_texture(
+                    texture.id(),
+                    Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+                ),
+            );
+        }
+        None => {
+            ui.painter()
+                .rect_filled(rect, round, Color32::from_white_alpha(12));
+        }
+    }
+    // A scrim under the title so white text reads on any picture.
+    let scrim = Rect::from_min_max(pos2(rect.left(), rect.bottom() - 38.0), rect.max);
+    ui.painter().rect_filled(
+        scrim,
+        CornerRadius {
+            nw: 0,
+            ne: 0,
+            sw: 14,
+            se: 14,
+        },
+        Color32::from_black_alpha(130),
+    );
+    let galley = ui
+        .painter()
+        .layout_no_wrap(title.to_owned(), heading(12.5), Color32::WHITE);
+    let room = rect.width() - 52.0;
+    let galley = if galley.size().x > room {
+        ui.painter().layout_no_wrap(
+            title.to_owned(),
+            heading((12.5 * room / galley.size().x).max(10.0)),
+            Color32::WHITE,
+        )
+    } else {
+        galley
+    };
+    ui.painter().galley(
+        pos2(rect.left() + 12.0, scrim.center().y - galley.size().y / 2.0),
+        galley,
+        Color32::WHITE,
+    );
+    let dot = pos2(rect.right() - 18.0, scrim.center().y);
+    ui.painter()
+        .circle_filled(dot, 7.5, Color32::from_white_alpha(230));
+    ui.painter().circle_filled(dot, 6.0, swatch);
+    // Badge, top left.
+    let badge_ink = if live { INK } else { Color32::WHITE };
+    let galley = ui
+        .painter()
+        .layout_no_wrap(badge.to_owned(), heading(10.0), badge_ink);
+    let pill = Rect::from_min_size(
+        rect.min + vec2(10.0, 10.0),
+        galley.size() + vec2(if live { 22.0 } else { 14.0 }, 6.0),
+    );
+    let (fill, ink) = if live {
+        (accent, INK)
+    } else {
+        (Color32::from_black_alpha(150), Color32::WHITE)
+    };
+    ui.painter().rect_filled(pill, CornerRadius::same(10), fill);
+    if live {
+        ui.painter()
+            .circle_filled(pill.left_center() + vec2(8.0, 0.0), 2.4, DANGER);
+    }
+    let text_at = if live { 13.0 } else { 7.0 };
+    ui.painter()
+        .galley(pill.min + vec2(text_at, 3.0), galley, ink);
+    if active || response.hovered() {
+        ui.painter().rect_stroke(
+            rect,
+            round,
+            Stroke::new(
+                if active { 2.5 } else { 1.0 },
+                if active {
+                    accent
+                } else {
+                    Color32::from_white_alpha(90)
+                },
+            ),
+            StrokeKind::Inside,
+        );
+    }
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }

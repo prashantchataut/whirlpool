@@ -13,6 +13,17 @@ A standalone dock and menu bar for Windows 10/11. Two native Rust executables, n
 - `crates/whirlpool-config`: settings schema and persistence (`%APPDATA%\Whirlpool\config.json`)
 - `site/`: the website (Vite + React + Tailwind), deployed to GitHub Pages
 
+## Session 16 (PR #24, release 4.5.0)
+
+PR #23 had already been merged when this session started (main `de6bff7`, no `v4.5.0` tag yet), so the UI polish went in as a follow-up PR and the tag is cut on its merge commit. Native Linux only for tests and renders: `cargo test -p whirlpool-core -p whirlpool-config` and `scripts/render-v45.sh` (builds `tools/qs-preview`, runs it under Xvfb with `LIBGL_ALWAYS_SOFTWARE=1`, writes `screenshots/v45-0N-*.jpg`). The Windows crates (`apps/settings`, `apps/dock`) were compiled only by GitHub Actions.
+
+- Shared helpers in `apps/settings/src/ui.rs` (`brand_header`, `nav_item`, `wallpaper_card`, `segmented`) are used by both the app and the preview tool, so the screenshots show the app's own widgets. The page bodies in the preview (`draw_settings`) are a hand-assembled layout, not `app.rs` itself, which needs the Windows shell crate.
+- `Banner::show` returns a `Trigger`; `Settings::banner_card` turns it into `whirlpool.exe --island ...` / `--hud volume 48`.
+- Preview monitor stays 16:9 at 640 px wide (360 tall) so the island text is legible; the 190 px height in the brief would shrink it to 0.53x.
+- The HUD render is drawn at 2x for legibility; the real pill is 316x60.
+- The quick settings panel in the desktop composite has square corners in the preview tool (the Windows panel is rounded by its window region).
+- A personal access token was pasted into the chat again: revoke it.
+
 ## Session 15 (main, pre-release 4.2.0-rc11)
 
 The directive for this session described a desktop app with CSS springs. The Windows program is native Rust and cannot be compiled in the sandbox (no Windows target, Rule 3), so the Dynamic Island, wallpapers, quick settings and Settings work was done in the web workspace in `site/` and nothing native was touched. The `.exe` in the release is the CI build of the Rust code at the tag; this session changed no Rust. Details are in `site/CONTINUITY.md`.
