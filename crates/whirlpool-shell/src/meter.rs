@@ -8,6 +8,13 @@
 
 use std::cell::{Cell, RefCell};
 
+use windows::Win32::{
+    Media::Audio::{
+        Endpoints::IAudioMeterInformation, IMMDeviceEnumerator, MMDeviceEnumerator, eConsole,
+        eRender,
+    },
+};
+
 thread_local! {
     static COM_READY: Cell<bool> = const { Cell::new(false) };
     static METER: RefCell<Option<Meter>> = const { RefCell::new(None) };
