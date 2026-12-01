@@ -83,13 +83,13 @@ fn spread(channels: &[f32]) -> [f32; 4] {
 
 /// Peak of the default render endpoint right now, one value per bar, 0.0 to 1.0.
 ///
-/// `None` when the device cannot be read; callers treat that as silence and the meter just
-/// stops moving, which is the same thing an idle output looks like.
+/// `None` when the device cannot be read; callers treat that as silence and the meter
+/// just stops moving, which is the same thing an idle output looks like.
 #[must_use]
 pub fn output_peaks() -> Option<[f32; 4]> {
-    // SAFETY: COM is initialised once per thread and then stays up for the thread's life.
-    // A thread that is already an apartment (returns S_FALSE or RPC_E_CHANGED_MODE) is left alone;
-    // every call below is legal on either apartment.
+    // SAFETY: COM is initialised once per thread and then stays up for the thread's
+    // life. A thread that is already an apartment (returns S_FALSE or RPC_E_CHANGED_MODE)
+    // is left alone; every call below is legal on either apartment.
     unsafe {
         COM_READY.with(|ready| {
             if !ready.get() {
