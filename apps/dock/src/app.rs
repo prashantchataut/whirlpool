@@ -3171,13 +3171,12 @@ impl App {
         self.island_meter_acc += dt;
         if expanded || (self.island.info.playing && self.island_meter_acc >= 0.1) {
             self.island_meter_acc = 0.0;
-            let peak = whirlpool_shell::meter::output_peak().unwrap_or(0.0);
-            self.island_levels = [
-                self.island_levels[1],
-                self.island_levels[2],
-                self.island_levels[3],
-                peak,
-            ];
+            let peaks = whirlpool_shell::meter::output_peaks().unwrap_or([0.0; 4]);
+            // Peak hold with a fast fall: the bars jump up at the beat and sink gently.
+            self.island_levels = std::array::from_fn(|index| {
+                (self.island_levels[index].max(peaks[index]) * 0.78 + peaks[index] * 0.22)
+                    .clamp(0.0, 1.0)
+            });
             self.island.info.levels = self.island_levels;
         }
         if expanded {
