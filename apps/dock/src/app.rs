@@ -966,6 +966,9 @@ struct App {
     island_meter_acc: f32,
     /// When the accent tint and glow were last re-read from the config.
     island_config_at: Instant,
+    /// Whether the pointer has been over the expanded island, and since when it has been off it.
+    island_inside: bool,
+    island_outside_since: Option<Instant>,
     desktop_clock: Option<crate::desktop_clock::DesktopClock>,
     /// What the HUDs last showed, so only a real change shows one.
     hud_volume: Option<(u8, bool)>,
@@ -3189,6 +3192,7 @@ impl App {
                 }
             }
         }
+        self.island_collapse_when_left();
         let busy = self.island.tick(dt);
         if let Some(pop) = &mut self.island_pop {
             pop.draw(&self.gfx, &self.island, self.island_art.as_deref())?;
@@ -3203,6 +3207,49 @@ impl App {
             power::trim_memory();
         }
         Ok(())
+    }
+
+    /// The expanded card folds back by itself: 350 ms after the pointer leaves it, or after 4 s if
+    /// the pointer never came onto it (it was opened from the bar below).
+    fn island_collapse_when_left(&mut self) {
+        use whirlpool_core::dynisland::Mode;
+        if self.island.mode() != Mode::Expanded {
+            self.island_inside = false;
+            self.island_outside_since = None;
+            return;
+        }
+        let (Some((cursor, _)), Some(monitor)) = (
+            cursor_and_screen(),
+            whirlpool_shell::system::primary_monitor(),
+        ) else {
+            return;
+        };
+        let s = monitor.scale.max(1.0);
+        let (w, h, _) = self.island.shape();
+        let centre = (monitor.screen.left + monitor.screen.right) as f32 / 2.0;
+        let top = monitor.screen.top as f32 + pop::TOP_GAP * s;
+        let slack = 8.0 * s;
+        let (x, y) = (cursor.x as f32, cursor.y as f32);
+        let inside = x >= centre - w * s / 2.0 - slack
+            && x <= centre + w * s / 2.0 + slack
+            && y >= top - slack
+            && y <= top + h * s + slack;
+        if inside {
+            self.island_inside = true;
+            self.island_outside_since = None;
+            return;
+        }
+        let since = *self.island_outside_since.get_or_insert_with(Instant::now);
+        let limit = if self.island_inside {
+            std::time::Duration::from_millis(350)
+        } else {
+            std::time::Duration::from_secs(4)
+        };
+        if since.elapsed() >= limit {
+            self.island.set_expanded(false);
+            self.island_inside = false;
+            self.island_outside_since = None;
+        }
     }
 
     /// The charger came or went: the island opens with the glow, then closes by itself.
@@ -6763,6 +6810,8 @@ pub fn run() -> Result<()> {
             island_levels: [0.0; 4],
             island_meter_acc: 0.0,
             island_config_at: Instant::now() - std::time::Duration::from_secs(2),
+            island_inside: false,
+            island_outside_since: None,
             desktop_clock: None,
             hud_volume: None,
             media_keys: None,

@@ -27,12 +27,12 @@ use windows::{
         System::{LibraryLoader::GetModuleHandleW, WinRT::Composition::ICompositorDesktopInterop},
         UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture},
         UI::WindowsAndMessaging::{
-            CreateWindowExW, DefWindowProcW, DestroyWindow, GetWindowRect, HWND_TOPMOST,
-            PostMessageW, RegisterClassW, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE,
-            SWP_NOSIZE, SWP_SHOWWINDOW, SetWindowPos, ShowWindow, WINDOW_EX_STYLE, WM_APP,
-            WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_NCHITTEST, WNDCLASSW, WS_EX_LAYERED,
-            WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
-            WS_EX_TRANSPARENT, WS_POPUP,
+            CreateWindowExW, DefWindowProcW, DestroyWindow, GetWindowRect, HTCLIENT, HTTRANSPARENT,
+            HWND_TOPMOST, PostMessageW, RegisterClassW, SW_SHOWNOACTIVATE, SWP_NOACTIVATE,
+            SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SetWindowPos, ShowWindow, WINDOW_EX_STYLE,
+            WM_APP, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_NCHITTEST, WNDCLASSW,
+            WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW,
+            WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
         },
     },
     core::{HSTRING, Interface, h, w},
@@ -47,9 +47,9 @@ use crate::{
 };
 
 /// Seconds the pill stays fully visible after the last change.
-const HOLD: f32 = 1.7;
-/// Seconds of the fade that follows.
-const FADE: f32 = 0.35;
+const HOLD: f32 = hudpill::AUTO_CLOSE_SECS;
+/// Seconds of the collapse that follows (the pill fades and shrinks back into the notch).
+const FADE: f32 = 0.25;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Kind {
@@ -501,7 +501,8 @@ fn build_scene(
         group.StartAnimation(h!("Opacity"), &scalar(c, opacity, 0.0, &linear)?)?;
         if first {
             let rest = Vector3::new(0.0, 0.0, 0.0);
-            let below = Vector3::new(0.0, 16.0 * g.s, 0.0);
+            // Drops out of the notch: starts above its resting place.
+            let below = Vector3::new(0.0, -10.0 * g.s, 0.0);
             group.SetOffset(below)?;
             group.StartAnimation(
                 h!("Offset"),
@@ -509,7 +510,7 @@ fn build_scene(
             )?;
             group.StartAnimation(
                 h!("Scale"),
-                &vector(c, &[(0.0, uniform(0.92)), (0.4, uniform(1.0))], 0.0, &out)?,
+                &vector(c, &[(0.0, uniform(0.82)), (0.4, uniform(1.0))], 0.0, &out)?,
             )?;
         }
     }
@@ -566,13 +567,15 @@ impl Hud {
         let monitor = whirlpool_shell::system::primary_monitor().context("no monitor")?;
         let g = Geometry::new(kind, monitor.scale.max(1.0));
         let (width, height) = (g.width as i32, g.height as i32);
-        let left = (monitor.work_left + monitor.work_right) / 2 - width / 2;
-        let bottom = monitor.work_bottom - (28.0 * g.s) as i32 + g.pad as i32;
+        // One compact pill anchored at the top centre of the primary monitor, where the notch
+        // sits: 6 px below the screen edge, never the bottom of the screen.
+        let left = (monitor.screen.left + monitor.screen.right) / 2 - width / 2;
+        let top = monitor.screen.top + (6.0 * g.s) as i32 - g.pad as i32;
         let rect = RECT {
             left,
-            top: bottom - height,
+            top,
             right: left + width,
-            bottom,
+            bottom: top + height,
         };
         let hwnd = create_window(rect, g.slider)?;
         SCALE_BITS.store(g.s.to_bits(), Ordering::Relaxed);
@@ -807,6 +810,26 @@ unsafe extern "system" fn hud_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -
         return result;
     }
     match msg {
+        // Solid on the pill (never clicks through to what is behind it), clear on the shadow
+        // margin around it. The point is in screen pixels, so it is mapped into the window.
+        WM_NCHITTEST => {
+            let (sx, sy) = (
+                i32::from((l.0 & 0xffff) as i16),
+                i32::from(((l.0 >> 16) & 0xffff) as i16),
+            );
+            let mut rect = RECT::default();
+            // SAFETY: Our own window; reads its screen rectangle.
+            let inside = unsafe { GetWindowRect(hwnd, &mut rect) }.is_ok()
+                && hudpill::on_pill(
+                    (sx - rect.left) as f32 / scale,
+                    (sy - rect.top) as f32 / scale,
+                );
+            LRESULT(if inside {
+                HTCLIENT as isize
+            } else {
+                HTTRANSPARENT as isize
+            })
+        }
         WM_LBUTTONDOWN => {
             let (x, y) = point(l);
             if hudpill::on_track(x, y) {

@@ -133,9 +133,11 @@ impl App {
                 let sun: Option<egui::TextureHandle> =
                     ctx.data(|d| d.get_temp(egui::Id::new("sun")));
                 let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
-                for (tex, y) in [(self.hud.as_ref(), 330.0), (sun.as_ref(), 500.0)] {
+                // Real size (the texture is painted at 2x), hung from the notch slot: 6 px below the
+                // top edge, the first pill over the wallpaper, the second 56 px below it.
+                for (tex, y) in [(self.hud.as_ref(), 25.0), (sun.as_ref(), 81.0)] {
                     if let Some(tex) = tex {
-                        let size = tex.size_vec2();
+                        let size = tex.size_vec2() / 2.0;
                         painter.image(
                             tex.id(),
                             Rect::from_center_size(pos2(W / 2.0, y), size),

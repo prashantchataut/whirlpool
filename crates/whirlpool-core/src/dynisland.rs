@@ -2,7 +2,7 @@
 //! software painter, all as pure numbers so they run (and are tested) on any OS.
 //!
 //! * [`Island`] animates width, height and corner radius with critically damped springs toward
-//!   the size of the current [`Mode`]: resting 168x34, charging 288x46, Wi-Fi 276x44, Bluetooth
+//!   the size of the current [`Mode`]: resting 148x30, charging 288x46, Wi-Fi 276x44, Bluetooth
 //!   292x46 and expanded 360x148 (logical pixels).
 //! * [`Watcher`] turns raw Wi-Fi and Bluetooth readings into [`Notice`]s, only on a real change.
 //! * [`paint`] draws the shape, the rotating perimeter glow and every icon into a premultiplied
@@ -13,9 +13,9 @@ use crate::spring::Spring;
 use std::f32::consts::{PI, TAU};
 
 /// Seconds a Wi-Fi or Bluetooth notice stays open.
-pub const NOTICE_SECS: f32 = 2.8;
+pub const NOTICE_SECS: f32 = 2.5;
 /// Seconds the island stays open after the charger is plugged in (a preview in settings stays).
-pub const CHARGE_SECS: f32 = 6.0;
+pub const CHARGE_SECS: f32 = 3.0;
 /// Transparent margin around the shape on the canvas, in logical pixels (glow and shadow room).
 pub const MARGIN: f32 = 12.0;
 /// Spring stiffness; the morph completes in about `6 / OMEGA` seconds.
@@ -36,7 +36,7 @@ impl Mode {
     #[must_use]
     pub const fn size(self) -> (f32, f32, f32) {
         match self {
-            Self::Idle => (168.0, 34.0, 17.0),
+            Self::Idle => (148.0, 30.0, 15.0),
             Self::Charging => (288.0, 46.0, 23.0),
             Self::Wifi => (276.0, 44.0, 22.0),
             Self::Bluetooth => (292.0, 46.0, 23.0),
@@ -1088,10 +1088,10 @@ mod tests {
     #[test]
     fn each_mode_springs_to_its_size_without_overshoot() {
         let mut island = Island::new();
-        assert_eq!(island.shape(), (168.0, 34.0, 17.0));
+        assert_eq!(island.shape(), (148.0, 30.0, 15.0));
         island.set_charging(true, 88);
         let mut widest = 0.0f32;
-        for _ in 0..180 {
+        for _ in 0..150 {
             island.tick(1.0 / 60.0);
             widest = widest.max(island.shape().0);
         }
@@ -1101,14 +1101,14 @@ mod tests {
     }
 
     #[test]
-    fn a_notice_opens_for_2_8_seconds_then_returns_to_charging() {
+    fn a_notice_opens_for_2_5_seconds_then_returns_to_charging() {
         let mut island = Island::new();
         island.set_charging(true, 50);
         island.notify(Notice::Wifi {
             ssid: "Cafe".into(),
         });
         assert_eq!(island.mode(), Mode::Wifi);
-        for _ in 0..(2.7 * 60.0) as usize {
+        for _ in 0..(2.4 * 60.0) as usize {
             island.tick(1.0 / 60.0);
         }
         assert_eq!(island.mode(), Mode::Wifi);

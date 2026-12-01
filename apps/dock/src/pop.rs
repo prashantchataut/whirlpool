@@ -35,7 +35,8 @@ use crate::{
 };
 
 /// Logical pixels between the screen's top edge and the island.
-const TOP_GAP: f32 = 8.0;
+/// Shared with the volume and brightness pill, so both open from the same top-centre slot.
+pub(crate) const TOP_GAP: f32 = 6.0;
 
 pub struct Pop {
     hwnd: HWND,
@@ -69,14 +70,15 @@ impl Pop {
         };
         // SAFETY: Our own window. Armed before the first frame so a click can never land
         // before the shape exists.
-        let idle_w = 168.0 * scale;
+        let (idle_w, idle_h, _) = dynisland::Mode::Idle.size();
+        let idle_w = idle_w * scale;
         let island_centre = (360.0 / 2.0 + dynisland::MARGIN) * scale;
         hud::set_island_window(
             hwnd,
             island_centre - idle_w / 2.0,
             dynisland::MARGIN * scale,
             island_centre + idle_w / 2.0,
-            dynisland::MARGIN * scale + 34.0 * scale,
+            dynisland::MARGIN * scale + idle_h * scale,
         );
         let target = match attach() {
             Ok(target) => target,

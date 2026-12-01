@@ -1,22 +1,26 @@
-//! The volume and brightness HUD: the same fat pill slider as quick settings.
+//! The volume and brightness HUD: the pastel pill slider of quick settings, compact.
 //!
-//! A 316 x 60 floating glass pill holds a 248 x 44 track. The filled part uses the wallpaper's
-//! pastel accent, a 38 px frosted thumb sits at its leading edge with a speaker or sun inside, and
-//! the percentage reads to the right. Pure CPU drawing into premultiplied BGRA, shared by the dock
+//! A 228 x 38 floating glass pill (a quarter of the old 316 x 60 box's screen area) holds a
+//! 172 x 26 track. The filled part uses the wallpaper's pastel accent, a 22 px frosted thumb sits
+//! at its leading edge with a 12 px speaker or sun inside, and the percentage reads to the right. Pure CPU drawing into premultiplied BGRA, shared by the dock
 //! (which shows it in a window) and the preview tool, so both show the same pixels.
 
 use std::f32::consts::PI;
 
 /// Logical size of the outer pill.
-pub const WIDTH: f32 = 316.0;
-pub const HEIGHT: f32 = 60.0;
+pub const WIDTH: f32 = 228.0;
+pub const HEIGHT: f32 = 38.0;
 /// Room around the pill for its shadow, logical pixels.
-pub const PAD: f32 = 16.0;
+pub const PAD: f32 = 12.0;
 /// The inner track: x, y, width, height from the pill's top-left.
-pub const TRACK: (f32, f32, f32, f32) = (10.0, 8.0, 248.0, 44.0);
-pub const THUMB: f32 = 38.0;
+pub const TRACK: (f32, f32, f32, f32) = (6.0, 6.0, 172.0, 26.0);
+pub const THUMB: f32 = 22.0;
+/// Edge of the glyph box inside the thumb, logical pixels (the glyph is drawn in a 16 px box).
+pub const ICON: f32 = 12.0;
 /// The percentage label: from x to x, centred vertically.
-pub const LABEL: (f32, f32) = (264.0, 304.0);
+pub const LABEL: (f32, f32) = (184.0, 220.0);
+/// Seconds the HUD stays up after the last change before it collapses on its own.
+pub const AUTO_CLOSE_SECS: f32 = 1.5;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Glyph {
@@ -70,6 +74,22 @@ pub fn size(scale: f32) -> (u32, u32) {
 pub fn fraction_at(x: f32) -> f32 {
     let travel = TRACK.2 - TRACK.3;
     ((x - PAD - TRACK.0 - TRACK.3 / 2.0) / travel).clamp(0.0, 1.0)
+}
+
+/// Whether a point (logical pixels from the picture's top-left) is on the pill itself, not on the
+/// transparent shadow margin around it. The window answers `HTCLIENT` inside and `HTTRANSPARENT`
+/// outside, so the margin never swallows a click meant for the app behind.
+#[must_use]
+pub fn on_pill(x: f32, y: f32) -> bool {
+    round_sd(
+        x,
+        y,
+        PAD + WIDTH / 2.0,
+        PAD + HEIGHT / 2.0,
+        WIDTH,
+        HEIGHT,
+        HEIGHT / 2.0,
+    ) <= 0.0
 }
 
 /// Whether a point (logical pixels from the picture's top-left) is on the track.
@@ -226,7 +246,7 @@ fn digit(c: char) -> Vec<Vec<(f32, f32)>> {
 
 /// Coverage of `text` ("48%") drawn right-aligned into [x0, x1] centred on `cy`, at (x, y).
 fn label(text: &str, x: f32, y: f32, cy: f32) -> f32 {
-    const SCALE: f32 = 0.84;
+    const SCALE: f32 = 0.8;
     const ADVANCE: f32 = 9.6;
     const PCT_ADVANCE: f32 = 12.4;
     let glyphs: Vec<(char, f32)> = text
@@ -258,8 +278,8 @@ fn sample(p: &Pill, x: f32, y: f32) -> [f32; 4] {
     let (ox, oy) = (PAD, PAD);
     let (cx, cy) = (ox + WIDTH / 2.0, oy + HEIGHT / 2.0);
     let sd = round_sd(x, y, cx, cy, WIDTH, HEIGHT, HEIGHT / 2.0);
-    let shadow = round_sd(x, y - 5.0, cx, cy, WIDTH, HEIGHT, HEIGHT / 2.0);
-    over(&mut px, [0.0, 0.0, 0.0], 0.38 * smooth(13.0, -3.0, shadow));
+    let shadow = round_sd(x, y - 3.0, cx, cy, WIDTH, HEIGHT, HEIGHT / 2.0);
+    over(&mut px, [0.0, 0.0, 0.0], 0.34 * smooth(9.0, -2.0, shadow));
     let inside = smooth(0.6, -0.6, sd);
     if inside <= 0.0 {
         return px;
@@ -299,8 +319,8 @@ fn sample(p: &Pill, x: f32, y: f32) -> [f32; 4] {
         &mut px,
         [0.0, 0.0, 0.0],
         0.14 * smooth(
-            THUMB / 2.0 + 4.0,
-            THUMB / 2.0 - 2.0,
+            THUMB / 2.0 + 3.0,
+            THUMB / 2.0 - 1.5,
             ((x - thumb_x).powi(2) + (y - tcy - 1.5).powi(2)).sqrt(),
         ) * track,
     );
@@ -315,7 +335,12 @@ fn sample(p: &Pill, x: f32, y: f32) -> [f32; 4] {
     over(
         &mut px,
         ink,
-        icon(p.glyph, x - thumb_x, y - tcy) * 0.95 * thumb,
+        icon(
+            p.glyph,
+            (x - thumb_x) * 16.0 / ICON,
+            (y - tcy) * 16.0 / ICON,
+        ) * 0.95
+            * thumb,
     );
     // The percentage.
     let text = format!("{}%", p.percent());
@@ -378,17 +403,17 @@ mod tests {
 
     #[test]
     fn geometry_is_the_documented_pill() {
-        assert_eq!((WIDTH, HEIGHT), (316.0, 60.0));
-        assert_eq!(TRACK, (10.0, 8.0, 248.0, 44.0));
-        assert_eq!(THUMB, 38.0);
-        assert_eq!(size(1.0), (348, 92));
+        assert_eq!((WIDTH, HEIGHT), (228.0, 38.0));
+        assert_eq!(TRACK, (6.0, 6.0, 172.0, 26.0));
+        assert_eq!(THUMB, 22.0);
+        assert_eq!(size(1.0), (252, 62));
     }
 
     #[test]
     fn the_fill_uses_the_wallpaper_accent_not_blue() {
         let img = paint(&pill(0.8), 1.0);
         // Inside the filled part, left of the thumb.
-        let c = at(&img, PAD + 10.0 + 60.0, PAD + 30.0);
+        let c = at(&img, PAD + 6.0 + 50.0, PAD + 19.0);
         assert!(c[0] > c[2], "pink, not blue: {c:?}");
         assert!(c[3] > 200);
     }
@@ -396,7 +421,7 @@ mod tests {
     #[test]
     fn the_unfilled_part_is_the_dark_track() {
         let img = paint(&pill(0.2), 1.0);
-        let c = at(&img, PAD + 10.0 + 200.0, PAD + 30.0);
+        let c = at(&img, PAD + 6.0 + 150.0, PAD + 19.0);
         assert!(c[0] < 60 && c[3] > 150, "{c:?}");
     }
 
@@ -404,8 +429,8 @@ mod tests {
     fn the_corner_is_clear_and_the_thumb_is_frosted() {
         let img = paint(&pill(0.5), 1.0);
         assert!(at(&img, 1.0, 1.0)[3] < 3);
-        let thumb_x = PAD + 10.0 + 22.0 + 204.0 * 0.5;
-        let c = at(&img, thumb_x + 12.0, PAD + 30.0 - 12.0);
+        let thumb_x = PAD + 6.0 + 13.0 + 146.0 * 0.5;
+        let c = at(&img, thumb_x + 4.0, PAD + 19.0 - 7.0);
         // Frosted: lighter than the accent fill beside it.
         assert!(c[1] > 190, "{c:?}");
     }
@@ -414,10 +439,21 @@ mod tests {
     fn pointer_maps_to_the_level() {
         assert_eq!(fraction_at(0.0), 0.0);
         assert_eq!(fraction_at(1000.0), 1.0);
-        let mid = fraction_at(PAD + 10.0 + 22.0 + 102.0);
+        let mid = fraction_at(PAD + 6.0 + 13.0 + 73.0);
         assert!((mid - 0.5).abs() < 0.01);
-        assert!(on_track(PAD + 100.0, PAD + 30.0));
-        assert!(!on_track(PAD + 290.0, PAD + 30.0));
+        assert!(on_track(PAD + 100.0, PAD + 19.0));
+        assert!(!on_track(PAD + 215.0, PAD + 19.0));
+    }
+
+    #[test]
+    fn the_pill_is_compact() {
+        assert!(WIDTH * HEIGHT < 316.0 * 60.0 * 0.5);
+        assert_eq!((WIDTH, HEIGHT), (228.0, 38.0));
+        // Hit-testing: solid on the pill, clear on the shadow margin and the corners.
+        assert!(on_pill(PAD + WIDTH / 2.0, PAD + HEIGHT / 2.0));
+        assert!(!on_pill(1.0, 1.0));
+        assert!(!on_pill(PAD + 2.0, PAD + 2.0));
+        assert!(!on_pill(PAD + WIDTH / 2.0, PAD + HEIGHT + 8.0));
     }
 
     #[test]
@@ -438,8 +474,8 @@ mod tests {
         );
         // The label area differs between 50% and 48%.
         let mut differs = 0;
-        for y in 40..130 {
-            for x in 540..640 {
+        for y in 44..80 {
+            for x in 390..466 {
                 if at(&a, x as f32, y as f32) != at(&b, x as f32, y as f32) {
                     differs += 1;
                 }
