@@ -135,8 +135,7 @@ impl Pop {
         hud::set_island_window(self.hwnd, left, top, left + w * s, top + h * s);
         if let Some(art) = art {
             let size = 56.0 * s;
-            let brush = c
-                .CreateSurfaceBrushWithSurface(&gfx.image_surface(art)?)?;
+            let brush = c.CreateSurfaceBrushWithSurface(&gfx.image_surface(art)?)?;
             brush.SetStretch(windows::UI::Composition::CompositionStretch::Fill)?;
             brush.SetBitmapInterpolationMode(
                 windows::UI::Composition::CompositionBitmapInterpolationMode::Linear,

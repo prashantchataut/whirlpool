@@ -27,8 +27,8 @@ use windows::{
         System::{LibraryLoader::GetModuleHandleW, WinRT::Composition::ICompositorDesktopInterop},
         UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture},
         UI::WindowsAndMessaging::{
-            CreateWindowExW, DefWindowProcW, DestroyWindow, GetWindowRect, HTCLIENT,
-            HTTRANSPARENT, HWND_TOPMOST, PostMessageW, RegisterClassW, SW_SHOWNOACTIVATE,
+            CreateWindowExW, DefWindowProcW, DestroyWindow, GetWindowRect, HWND_TOPMOST,
+            PostMessageW, RegisterClassW, SW_SHOWNOACTIVATE,
             SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SetWindowPos, ShowWindow,
             WINDOW_EX_STYLE, WM_APP, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_NCHITTEST,
             WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP,
@@ -696,12 +696,7 @@ static DRAG_TARGET: AtomicIsize = AtomicIsize::new(0);
 /// so the transparent margin around it passes clicks through to whatever is below.
 static ISLAND_WINDOW: AtomicIsize = AtomicIsize::new(0);
 /// Island shape in physical pixels, relative to the overlay window's top-left.
-static ISLAND_SHAPE: [AtomicU32; 4] = [
-    AtomicU32::new(0),
-    AtomicU32::new(0),
-    AtomicU32::new(0),
-    AtomicU32::new(0),
-];
+static ISLAND_SHAPE: [AtomicU32; 4] = [const { AtomicU32::new(0) }; 4];
 
 /// Arms click shaping for the island overlay (physical pixels, relative to the window).
 /// The overlay must be created interactive, never takes focus, and outside the shape every
@@ -727,16 +722,14 @@ fn island_hit(hwnd: HWND, msg: u32, l: LPARAM) -> Option<LRESULT> {
     if window.0.is_null() || hwnd != window {
         return None;
     }
-    let shape: [f32; 4] = std::array::from_fn(|index| {
-        f32::from_bits(ISLAND_SHAPE[index].load(Ordering::Relaxed))
-    });
+    let mut shape = [0.0f32; 4];
+    for (index, slot) in ISLAND_SHAPE.iter().enumerate() {
+        shape[index] = f32::from_bits(slot.load(Ordering::Relaxed));
+    }
     match msg {
         WM_NCHITTEST => {
             // Screen coordinates in physical pixels.
-            let screen = (
-                (l.0 & 0xffff) as i16 as i32,
-                ((l.0 >> 16) & 0xffff) as i16 as i32,
-            );
+            let screen = ((l.0 & 0xffff) as i16 as i32, ((l.0 >> 16) & 0xffff) as i16 as i32);
             let mut rect = RECT::default();
             // SAFETY: Our own window; the rect is only read here.
             unsafe {
@@ -745,21 +738,15 @@ fn island_hit(hwnd: HWND, msg: u32, l: LPARAM) -> Option<LRESULT> {
             let (x, y) = ((screen.0 - rect.left) as f32, (screen.1 - rect.top) as f32);
             let hit = shape[0] < shape[2]
                 && shape[1] < shape[3]
-                && x >= shape[0]
-                && y >= shape[1]
-                && x < shape[2]
-                && y < shape[3];
-            Some(LRESULT((if hit { HTCLIENT } else { HTTRANSPARENT }) as isize))
+                && (shape[0]..shape[2]).contains(&x)
+                && (shape[1]..shape[3]).contains(&y);
+            // HTCLIENT (1) on the island; HTTRANSPARENT (-1) elsewhere, so clicks pass through.
+            Some(LRESULT(if hit { 1 } else { -1 }))
         }
         WM_LBUTTONDOWN => {
-            let point = |value: LPARAM| {
-                let scale = f32::from_bits(SCALE_BITS.load(Ordering::Relaxed)).max(0.5);
-                (
-                    f32::from((value.0 & 0xffff) as i16) / scale,
-                    f32::from(((value.0 >> 16) & 0xffff) as i16) / scale,
-                )
-            };
-            let (x, y) = point(l);
+            let scale = f32::from_bits(SCALE_BITS.load(Ordering::Relaxed)).max(0.5);
+            let x = f32::from((l.0 & 0xffff) as i16) / scale;
+            let y = f32::from(((l.0 >> 16) & 0xffff) as i16) / scale;
             let target = HWND(DRAG_TARGET.load(Ordering::Relaxed) as *mut _);
             if target.0.is_null() {
                 return Some(LRESULT(0));
